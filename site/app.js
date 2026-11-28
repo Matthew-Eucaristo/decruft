@@ -79,7 +79,7 @@
   const MB = 1e6, GB = 1e9;
   const DISK = 6.2 * GB;
   const FREE0 = 1.8 * GB;
-  const T = (tool) => ({ kind: "family", tool, how: "→ " + tool });
+  const T = (tool, via = "trash") => ({ kind: "family", tool, via, how: "→ " + tool });
   const C = (cmd) => ({ kind: "cmd", how: "via " + cmd, cmd });
   const TRASH = { kind: "trash", how: "→ Trash" };
 
@@ -108,7 +108,7 @@
     ] },
     { name: "Rust & Cargo", color: "#D9483B", note: "via rustkill", items: [
       { name: "shop-api · target", size: 272.6 * MB, level: "safe", ...T("rustkill"), path: "~/dev/shop-api/target", what: "Cargo's build output: compiled dependencies, incremental caches and the binaries in debug/ and release/.", back: "cargo build (from scratch, so the first build is slow)", why: "rustkill's rules: cargo's own tag, git-ignored, idle" },
-      { name: "toolchain 1.80.0", size: 125.8 * MB, level: "review", ...T("rustkill"), path: "~/.rustup/toolchains/1.80.0-aarch64-apple-darwin", what: "A Rust toolchain rustup installed: rustc, cargo and the standard library. rustkill runs rustup toolchain uninstall.", back: "rustup toolchain install 1.80.0", why: "no project under the scanned folders pins it, but check" },
+      { name: "toolchain 1.80.0", size: 125.8 * MB, level: "review", ...T("rustkill", "command"), path: "~/.rustup/toolchains/1.80.0-aarch64-apple-darwin", what: "A Rust toolchain rustup installed: rustc, cargo and the standard library. rustkill runs rustup toolchain uninstall.", back: "rustup toolchain install 1.80.0", why: "no project under the scanned folders pins it, but check" },
       { name: "desk-app · target", size: 125.8 * MB, level: "safe", ...T("rustkill"), path: "~/dev/desk-app/src-tauri/target", what: "A Tauri app's Rust build output. nodekill sees it too; it is shown once, as rustkill's.", back: "cargo build / tauri dev", why: "rustkill's rules: cargo's own tag, git-ignored, idle" },
       { name: "crates.io sources", size: 62.9 * MB, level: "safe", ...T("rustkill"), path: "~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f", what: "Crates Cargo unpacked from its downloads so rustc can compile them.", back: "cargo unpacks them again from registry/cache, offline", why: "rustkill's rules: Cargo restores what a build needs" },
       { name: "toolchain stable (1.91.0)", size: 42.0 * MB, level: "protected", kind: "none", how: "rustkill leaves this alone", path: "~/.rustup/toolchains/stable-aarch64-apple-darwin", what: "rustup's default toolchain.", back: "rustup toolchain install stable", why: "rustup's default toolchain is never offered" },
@@ -437,8 +437,9 @@
     const fam = Object.entries(r.family.reduce((m, i) => (m[i.tool] = (m[i.tool] || 0) + 1, m), {})).map(([t, n]) => t + " ×" + n).join(" · ");
     out += line("Moved to Trash", r.trash, "freed when you empty the Trash; Put Back restores");
     out += line("Freed now", r.cmd, cmds.slice(0, 3).join(" · ") + (cmds.length > 3 ? " · " + (cmds.length - 3) + " more" : ""));
-    out += line("Delegated", r.family, fam + " (each tool's own rules)");
-    const trashMore = sum(r.trash, (i) => i.size0);
+    const famTrash = sum(r.family.filter((i) => i.via === "trash"), (i) => i.size0);
+    out += line("Delegated", r.family, fam + " (each tool's own rules)" + (famTrash ? "; " + fmt(famTrash) + " of it went to the Trash" : ""));
+    const trashMore = sum(r.trash, (i) => i.size0) + famTrash;
     out += `<span class="ln">  ${sp("b", trunc("Free space  " + fmt(FREE0) + " → " + fmt(st.free) + "   +" + fmt(st.free - FREE0) + " measured" + (trashMore ? " · about " + fmt(trashMore) + " more when you empty the Trash" : ""), cols - 2))}</span>`;
     out += `<span class="ln f">  ${esc(trunc("↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.", cols - 2))}</span>`;
     return { body: out, foot: `<span class="ln f">any key returns to the overview  ·  R reset the demo</span>` };
@@ -518,7 +519,7 @@
     const spinLoop = () => { if (st.view === "running") { render(); setTimeout(spinLoop, 90); } };
     const finish = () => {
       sel.forEach((i) => { i.done = true; i.sel = false; i.size = 0; });
-      const freedNow = sum(sel.filter((i) => i.kind === "cmd"), (i) => i.size0);
+      const freedNow = sum(sel.filter((i) => i.kind === "cmd" || i.via === "command"), (i) => i.size0);
       st.free += freedNow;
       st.cleaned = true;
       st.receipt = { secs: Math.max(1, Math.round((performance.now() - t0) / 1000)), trash: sel.filter((i) => i.kind === "trash"), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };

@@ -241,7 +241,7 @@ func (m *Model) biggestWins(n int) []string {
 	var its []*item.Item
 	for i := range m.items {
 		it := &m.items[i]
-		if it.Selectable() && it.Level == item.Safe && m.status[it.ID] != done && it.Size() > 0 {
+		if it.Auto() && m.status[it.ID] != done && it.Size() > 0 {
 			its = append(its, it)
 		}
 	}

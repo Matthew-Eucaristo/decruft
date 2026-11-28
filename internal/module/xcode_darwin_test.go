@@ -2,6 +2,8 @@ package module
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -55,5 +57,39 @@ func TestDerivedDataIsLiveWhileXcodeRuns(t *testing.T) {
 	env.Running = func(n string) bool { return n == "Xcode" }
 	if it := scanXcode(context.Background(), env).Items[0]; it.Level != item.Live {
 		t.Fatalf("%+v", it)
+	}
+}
+
+func TestDerivedDataNamesItsProject(t *testing.T) {
+	env := fakeEnv(t, nil)
+	dd := filepath.Join(env.Home, "Library", "Developer", "Xcode", "DerivedData")
+	plist := func(dir, ws string) {
+		p := mkdir(t, dd, dir)
+		body := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>LastAccessedDate</key><date>2026-11-28T20:59:37Z</date><key>WorkspacePath</key><string>` + ws + `</string></dict></plist>`
+		if err := os.WriteFile(filepath.Join(p, "info.plist"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shop := mkdir(t, env.Home, "dev", "shop", "ios", "Runner.xcworkspace")
+	plist("Runner-abcdefghijklmnopqrstuvwxyz", shop)
+	plist("Runner-zyxwvutsrqponmlkjihgfedcba", filepath.Join(env.Home, "dev", "gone", "ios", "Runner.xcworkspace"))
+	plist("Shop-abcdefghijklmnopqrstuvwxyz", filepath.Join(env.Home, "dev", "shop", "Shop.xcodeproj"))
+	mkdir(t, dd, "SDKExplicitPrecompiledModules", "x")
+	byName := map[string]item.Item{}
+	for _, it := range scanXcode(context.Background(), env).Items {
+		byName[it.Name] = it
+	}
+	if it, ok := byName["DerivedData · Runner (shop/ios)"]; !ok || it.Note != "last opened 2026-11-28" {
+		t.Fatalf("%+v", byName)
+	}
+	if it := byName["DerivedData · Runner (gone/ios)"]; !strings.Contains(it.Note, "~/dev/gone/ios/Runner.xcworkspace no longer exists") {
+		t.Fatalf("%+v", it)
+	}
+	if _, ok := byName["DerivedData · Shop"]; !ok {
+		t.Fatalf("a unique name stays short: %+v", byName)
+	}
+	if it := byName["DerivedData · SDK explicit modules"]; !it.Regrows {
+		t.Fatalf("shared caches regrow: %+v", byName)
 	}
 }

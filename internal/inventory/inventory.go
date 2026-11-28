@@ -125,8 +125,10 @@ func safeScan(ctx context.Context, m module.Module, env *module.Env) (r module.R
 	return m.Scan(ctx, env)
 }
 
-// Collect runs a whole scan and returns the deduplicated items.
-func (s *Scanner) Collect(ctx context.Context) ([]Source, []item.Item, []string) {
+// Collect runs a whole scan and returns the deduplicated items, and how
+// many duplicates it hid: overlaps are normal (fell's worktree holds
+// nodekill's node_modules), so they are counted, not warned about.
+func (s *Scanner) Collect(ctx context.Context) ([]Source, []item.Item, []string, int) {
 	sources := s.Names()
 	var items []item.Item
 	var warns []string
@@ -140,12 +142,9 @@ func (s *Scanner) Collect(ctx context.Context) ([]Source, []item.Item, []string)
 		warns = append(warns, ev.Warnings...)
 	}
 	items, dropped := Dedupe(Visible(items))
-	if dropped > 0 {
-		warns = append(warns, DedupeNote(dropped))
-	}
 	Sort(items)
 	sort.Strings(warns)
-	return sources, items, warns
+	return sources, items, warns, dropped
 }
 
 // Visible drops items with nothing on disk. A worktree whose blocks are all

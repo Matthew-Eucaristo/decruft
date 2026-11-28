@@ -62,7 +62,7 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.startScan()
 	case "s":
 		inList := m.screen == listing
-		m.selectWhere(func(it *item.Item) bool { return it.Level == item.Safe && (!inList || it.Category == m.listCat) })
+		m.selectWhere(func(it *item.Item) bool { return it.Auto() && (!inList || it.Category == m.listCat) })
 		return m, nil
 	case "c":
 		return m.confirm()

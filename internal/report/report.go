@@ -25,6 +25,7 @@ type Scan struct {
 	Sources  []inventory.Source
 	Items    []item.Item
 	Warnings []string
+	Dupes    int // items hidden because another source owns the same bytes
 	Home     string
 	Version  string
 }
@@ -107,6 +108,9 @@ func List(w io.Writer, s Scan) {
 	}
 	if len(bits) > 0 {
 		fmt.Fprintf(w, "\nFamily tools: %s\n", strings.Join(bits, ", "))
+	}
+	if s.Dupes > 0 {
+		fmt.Fprintln(w, inventory.DedupeNote(s.Dupes))
 	}
 	for _, warn := range s.Warnings {
 		fmt.Fprintln(w, "warning: "+tildeAll(warn, s.Home))
@@ -197,7 +201,7 @@ func JSON(w io.Writer, s Scan) error {
 	return enc.Encode(Doc{
 		Schema: 1, Tool: map[string]string{"name": "decruft", "version": s.Version},
 		GeneratedAt: time.Now().UTC().Truncate(time.Second), Disk: s.Disk, Sources: srcs, Warnings: warns,
-		Summary: map[string]int64{"items": int64(len(items)), "bytes": all, "removable_bytes": allowed, "safe_bytes": safe},
+		Summary: map[string]int64{"items": int64(len(items)), "bytes": all, "removable_bytes": allowed, "safe_bytes": safe, "duplicates_hidden": int64(s.Dupes)},
 		Items:   items,
 	})
 }
@@ -215,6 +219,8 @@ type Bucket struct {
 	Bytes int64
 	Items int
 	What  []string
+	// InTrash is the part of Bytes that went to the Trash (delegated items).
+	InTrash int64
 }
 
 // Buckets sorts outcomes by how they freed space.
@@ -242,6 +248,9 @@ func (r Receipt) Buckets() (trashed, deleted, freed, delegated, dry Bucket, refu
 		case act.Delegated:
 			delegated.Bytes += o.Estimate
 			delegated.Items++
+			if o.InTrash {
+				delegated.InTrash += o.Estimate
+			}
 			tools[o.Source]++
 		case act.Dry:
 			dry.Bytes += o.Estimate
@@ -302,7 +311,11 @@ func (r Receipt) Lines() []string {
 		row("✓", "Freed now", freed, strings.Join(what, " · "))
 	}
 	if delegated.Items > 0 {
-		row("✓", "Delegated", delegated, strings.Join(delegated.What, " · ")+" (each tool's own rules)")
+		note := strings.Join(delegated.What, " · ") + " (each tool's own rules)"
+		if delegated.InTrash > 0 {
+			note += "; " + format.Bytes(delegated.InTrash) + " of it went to the " + trash.Name
+		}
+		row("✓", "Delegated", delegated, note)
 	}
 	for _, o := range claimed {
 		out = append(out, fmt.Sprintf("⚠ %-20s %9s  %s reported success, but free space did not grow by that much (yet)", "Claimed, not freed", format.Bytes(o.Estimate), shortCommand(o.What)))
@@ -315,8 +328,8 @@ func (r Receipt) Lines() []string {
 	}
 	if r.Before >= 0 && r.After >= 0 && dry.Items == 0 && len(r.Outcomes) > 0 {
 		line := fmt.Sprintf("  Free space  %s → %s   %s measured", format.Bytes(r.Before), format.Bytes(r.After), Signed(r.After-r.Before))
-		if trashed.Items > 0 {
-			line += fmt.Sprintf(" · about %s more when you empty the %s", format.Bytes(trashed.Bytes), trash.Name)
+		if n := trashed.Bytes + delegated.InTrash; n > 0 {
+			line += fmt.Sprintf(" · about %s more when you empty the %s", format.Bytes(n), trash.Name)
 		}
 		out = append(out, line)
 	}

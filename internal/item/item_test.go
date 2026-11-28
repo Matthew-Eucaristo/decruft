@@ -111,3 +111,17 @@ func TestCategoryColoursAreDistinct(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoSkipsWhatFreesNothing(t *testing.T) {
+	mk := func(l Level, frees int64) Item {
+		return Item{Level: l, Bytes: 1e9, Frees: frees, Action: Action{Kind: Trash}}
+	}
+	for _, c := range []struct {
+		it   Item
+		want bool
+	}{{mk(Safe, 1e9), true}, {mk(Safe, -1), true}, {mk(Safe, 0), false}, {mk(Review, 1e9), false}} {
+		if c.it.Auto() != c.want {
+			t.Errorf("%+v: Auto() = %v", c.it, !c.want)
+		}
+	}
+}

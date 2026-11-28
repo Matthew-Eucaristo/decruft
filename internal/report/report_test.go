@@ -62,13 +62,14 @@ func TestReceiptKeepsKindsApart(t *testing.T) {
 	r := Receipt{Before: 10e9, After: 13e9, Regrows: true, Outcomes: []act.Outcome{
 		{Name: "a", How: act.Trashed, Estimate: 1e9},
 		{Name: "b", How: act.Freed, Estimate: 3e9, What: "/opt/homebrew/bin/go clean -cache"},
-		{Name: "c", How: act.Delegated, Source: "nodekill", Estimate: 2e9},
+		{Name: "c", How: act.Delegated, Source: "nodekill", Estimate: 2e9, InTrash: true},
+		{Name: "f", How: act.Delegated, Source: "nodekill", Estimate: 5e8},
 		{Name: "d", How: act.Refused, Estimate: 1e9, Error: "changed since the scan"},
 		{Name: "e", How: act.Freed, Estimate: 4e9, What: "docker system prune --force", Claimed: true},
 	}}
 	text := strings.Join(r.Lines(), "\n")
-	for _, want := range []string{"Moved to " + trash.Name, "1.0 GB", "Freed now", "go clean -cache", "Delegated", "nodekill ×1",
-		"Refused", "changed since the scan", "Claimed, not freed", "10.0 GB → 13.0 GB", "+3.0 GB measured", "1.0 GB more when you empty"} {
+	for _, want := range []string{"Moved to " + trash.Name, "1.0 GB", "Freed now", "go clean -cache", "Delegated", "nodekill ×2", "2.0 GB of it went to the " + trash.Name,
+		"Refused", "changed since the scan", "Claimed, not freed", "10.0 GB → 13.0 GB", "+3.0 GB measured", "3.0 GB more when you empty"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
 		}
