@@ -71,7 +71,7 @@ func TestCollectSurvivesAPanickingModule(t *testing.T) {
 		return module.Result{Items: []item.Item{{ID: "g", Bytes: 1, Level: item.Safe}}}
 	}}
 	s := &Scanner{Env: &module.Env{}, Modules: []module.Module{bad, good}, NoFamily: true}
-	_, items, warns := s.Collect(context.Background())
+	_, items, warns, _ := s.Collect(context.Background())
 	if len(items) != 1 || len(warns) != 1 || items[0].Fingerprint == "" {
 		t.Fatalf("items %+v warns %v", items, warns)
 	}

@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Matthew-Eucaristo/decruft/internal/format"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 )
 
@@ -31,20 +33,19 @@ func scanXcode(ctx context.Context, env *Env) Result {
 	}
 
 	derived := filepath.Join(dev, "Xcode", "DerivedData")
+	var projects []item.Item
+	where := map[string]string{} // item ID → the project's folder, to tell same-named projects apart
 	for _, d := range subdirs(derived) {
 		base := filepath.Base(d)
-		name := base
-		if i := strings.LastIndexByte(base, '-'); i > 0 && len(base)-i > 20 {
+		name, explain, shared := base, "Build products, indexes and logs for one project. Xcode rebuilds them.", false
+		if s, ok := derivedShared[base]; ok {
+			name, explain, shared = s[0], s[1], true
+		} else if i := strings.LastIndexByte(base, '-'); i > 0 && len(base)-i > 20 {
 			name = base[:i] // Project-abcdefghijklmnopqrstuvwxyz
 		}
-		kind := "xcode-derived-data"
-		explain := "Build products, indexes and logs for one project. Xcode rebuilds them."
-		if base == "ModuleCache.noindex" {
-			name, explain = "Module cache", "Precompiled Clang and Swift modules shared by every project."
-		}
 		it, ok := build(env, spec{
-			source: "xcode", category: item.Xcode, kind: kind, name: "DerivedData · " + name, path: d,
-			explain: explain, regen: "the next build in Xcode (slower once, re-indexes)", regrows: base == "ModuleCache.noindex",
+			source: "xcode", category: item.Xcode, kind: "xcode-derived-data", name: "DerivedData · " + name, path: d,
+			explain: explain, regen: "the next build in Xcode (slower once, re-indexes)", regrows: shared,
 		})
 		if !ok {
 			continue
@@ -52,9 +53,28 @@ func scanXcode(ctx context.Context, env *Env) Result {
 		if fi, err := os.Stat(d); err == nil {
 			it.Note = "last written " + fi.ModTime().Format("2006-01-02")
 		}
+		if ws, opened := derivedInfo(d); ws != "" {
+			where[it.ID] = projectLabel(ws)
+			if !opened.IsZero() {
+				it.Note = "last opened " + opened.Format("2006-01-02")
+			}
+			if _, err := os.Stat(ws); err != nil {
+				it.Note = joinNote(it.Note, "its project "+format.Tilde(ws, env.Home)+" no longer exists")
+			}
+		}
 		live(&it)
-		r.Items = append(r.Items, it)
+		projects = append(projects, it)
 	}
+	named := map[string]int{}
+	for _, it := range projects {
+		named[it.Name]++
+	}
+	for i := range projects {
+		if w := where[projects[i].ID]; named[projects[i].Name] > 1 && w != "" {
+			projects[i].Name += " (" + w + ")"
+		}
+	}
+	r.Items = append(r.Items, projects...)
 
 	for _, plat := range []string{"iOS", "watchOS", "tvOS", "visionOS", "macOS"} {
 		dir := filepath.Join(dev, "Xcode", plat+" DeviceSupport")
@@ -98,6 +118,61 @@ func scanXcode(ctx context.Context, env *Env) Result {
 	r.Items = append(r.Items, sims...)
 	r.Warnings = append(r.Warnings, warn...)
 	return r
+}
+
+// derivedShared are DerivedData's folders that every project shares.
+var derivedShared = map[string][2]string{
+	"ModuleCache.noindex":           {"Module cache", "Precompiled Clang and Swift modules shared by every project."},
+	"SDKExplicitPrecompiledModules": {"SDK explicit modules", "SDK modules Xcode precompiles for explicitly built modules, shared by every project."},
+	"SDKStatCaches.noindex":         {"SDK stat caches", "Cached file lookups in the SDKs that speed up every build."},
+	"CompilationCache.noindex":      {"Compilation cache", "Compiler outputs Xcode reuses across builds and projects."},
+}
+
+// derivedInfo reads the info.plist Xcode keeps in a project's DerivedData
+// folder: the workspace it builds and when Xcode last opened it.
+func derivedInfo(dir string) (workspace string, opened time.Time) {
+	b, err := os.ReadFile(filepath.Join(dir, "info.plist"))
+	if err != nil {
+		return "", time.Time{}
+	}
+	var doc struct {
+		Dict struct {
+			Entries []struct {
+				XMLName xml.Name
+				Text    string `xml:",chardata"`
+			} `xml:",any"`
+		} `xml:"dict"`
+	}
+	if xml.Unmarshal(b, &doc) != nil {
+		return "", time.Time{}
+	}
+	e := doc.Dict.Entries
+	for i := 0; i+1 < len(e); i++ {
+		if e[i].XMLName.Local != "key" {
+			continue
+		}
+		switch v := e[i+1]; {
+		case e[i].Text == "WorkspacePath" && v.XMLName.Local == "string" && filepath.IsAbs(v.Text):
+			workspace = filepath.Clean(v.Text)
+		case e[i].Text == "LastAccessedDate" && v.XMLName.Local == "date":
+			opened, _ = time.Parse(time.RFC3339, v.Text)
+		}
+	}
+	return workspace, opened
+}
+
+// projectLabel names the folder a workspace lives in by its last two parts:
+// ~/dev/shop/ios/Runner.xcworkspace → shop/ios.
+func projectLabel(ws string) string {
+	dir := ws
+	if ext := filepath.Ext(ws); ext == ".xcworkspace" || ext == ".xcodeproj" {
+		dir = filepath.Dir(ws)
+	}
+	parent := filepath.Base(filepath.Dir(dir))
+	if parent == "/" || parent == "." {
+		return filepath.Base(dir)
+	}
+	return parent + "/" + filepath.Base(dir)
 }
 
 type simDevice struct {

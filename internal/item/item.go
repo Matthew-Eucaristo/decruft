@@ -154,6 +154,13 @@ func (it *Item) Selectable() bool {
 	return false
 }
 
+// Auto reports whether --yes and the s key take the item: decruft may act
+// on it, it is safe, and removing it frees something (pnpm's node_modules
+// hard-link into its store, so removing them frees 0 B).
+func (it *Item) Auto() bool {
+	return it.Selectable() && it.Level == Safe && it.Size() != 0
+}
+
 // Size is what the item frees, falling back to its size on disk.
 func (it *Item) Size() int64 {
 	if it.Frees >= 0 {

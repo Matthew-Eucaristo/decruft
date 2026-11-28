@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -279,5 +280,33 @@ func TestDelegateWithoutContractIsRefused(t *testing.T) {
 	it := item.Item{ID: "x", Action: item.Action{Kind: item.Delegate}, Delegate: &item.Delegation{Tool: "flutterkill"}}
 	if o := ex.Do(context.Background(), Step{Tool: "flutterkill", Items: []item.Item{it}})[0]; o.How != Refused {
 		t.Fatalf("%+v", o)
+	}
+}
+
+func TestDelegatedTrashIsMarked(t *testing.T) {
+	fam := &family.Family{Home: "/h", Run: func(context.Context, []byte, ...string) ([]byte, int, error) {
+		return []byte(`{"schema_version":1,"results":[{"id":"t","status":"done","action":"trash","estimated_bytes":5},{"id":"c","status":"done","action":"command","estimated_bytes":7}]}`), 0, nil
+	}}
+	mk := func(id string) item.Item {
+		return item.Item{ID: "nodekill:" + id, Source: "nodekill", Level: item.Safe, Action: item.Action{Kind: item.Delegate},
+			Delegate: &item.Delegation{Tool: "nodekill", ID: id}}
+	}
+	for _, mode := range []Mode{Trash, Permanent} {
+		ex := &Executor{Mode: mode, Home: "/h", Family: fam, Free: func(string) int64 { return 0 },
+			Tools: map[string]family.Tool{"nodekill": {Name: "nodekill", Path: "/bin/nodekill", Contract: true}}}
+		outs := ex.Do(context.Background(), Step{Tool: "nodekill", Items: []item.Item{mk("t"), mk("c")}})
+		if outs[0].InTrash != (mode == Trash) || outs[1].InTrash {
+			t.Fatalf("mode %d: %+v", mode, outs)
+		}
+	}
+}
+
+func TestCommandErrorIsOneLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs /bin/sh")
+	}
+	err := RunCommand(context.Background(), nil, []string{"/bin/sh", "-c", "echo first; echo 'waiting for lock' >&2; echo 'error: Timeout' >&2; echo >&2; exit 2"})
+	if err == nil || err.Error() != "sh: waiting for lock / error: Timeout" {
+		t.Fatalf("%v", err)
 	}
 }

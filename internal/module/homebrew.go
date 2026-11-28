@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 )
@@ -17,6 +18,11 @@ import (
 func Homebrew() Module {
 	return Module{ID: "homebrew", Name: "Homebrew", Scan: scanHomebrew}
 }
+
+// brewCleanupTimeout bounds `brew cleanup -n`, which walks the whole
+// Homebrew prefix: about 4 s on an idle Mac, past 30 s while the family
+// tools walk the projects at the same time.
+const brewCleanupTimeout = 2 * time.Minute
 
 var brewFrees = regexp.MustCompile(`would free approximately ([0-9.,]+\s*[KMGT]?i?B)`)
 
@@ -31,7 +37,9 @@ func scanHomebrew(ctx context.Context, env *Env) Result {
 	} else if names := autoremoveNames(string(out)); len(names) > 0 {
 		r.Items = append(r.Items, autoremoveItem(ctx, env, brew, names))
 	}
-	out, err := env.Output(ctx, nil, brew, "cleanup", "--prune=all", "-n")
+	walk, cancel := context.WithTimeout(ctx, brewCleanupTimeout)
+	defer cancel()
+	out, err := env.Output(walk, nil, brew, "cleanup", "--prune=all", "-n")
 	if err != nil {
 		r.Warnings = append(r.Warnings, "brew cleanup -n: "+err.Error())
 		return r

@@ -68,13 +68,17 @@ var Quiet = []string{
 	"DOCKER_CLI_HINTS=false", "PIP_DISABLE_PIP_VERSION_CHECK=1", "PIP_NO_INPUT=1",
 }
 
-// readTimeout bounds every read-only command, so one stuck tool (a Docker
-// daemon that does not answer) cannot hold the scan.
+// readTimeout bounds a read-only command whose caller set no deadline, so
+// one stuck tool (a Docker daemon that does not answer) cannot hold the
+// scan. A command that walks the disk sets its own, longer deadline.
 const readTimeout = 30 * time.Second
 
 func output(ctx context.Context, extra []string, argv ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, readTimeout)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(append(os.Environ(), Quiet...), extra...)
 	cmd.Stdin = nil

@@ -416,3 +416,25 @@ func TestAutoremoveNames(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestUvCacheIsLiveWhileUvRuns(t *testing.T) {
+	env := fakeEnv(t, nil)
+	dir := mkdir(t, env.Home, ".cache", "uv")
+	env.LookPath = func(n string) (string, error) {
+		if n == "uv" {
+			return "/bin/uv", nil
+		}
+		return "", errors.New("no")
+	}
+	env.Output = func(context.Context, []string, ...string) ([]byte, error) { return []byte(dir + "\n"), nil }
+	it := scanPackages(context.Background(), env).Items[0]
+	if it.Level != item.Safe || !slices.Contains(it.Action.Env, "UV_LOCK_TIMEOUT=10") {
+		t.Fatalf("idle uv: %+v", it)
+	}
+	for _, name := range []string{"uv", "uvx"} {
+		env.Running = func(n string) bool { return n == name }
+		if it := scanPackages(context.Background(), env).Items[0]; it.Level != item.Live || !it.Has("uv_running") {
+			t.Fatalf("%s running: %+v", name, it)
+		}
+	}
+}

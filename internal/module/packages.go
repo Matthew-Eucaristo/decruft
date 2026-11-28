@@ -15,6 +15,10 @@ func Packages() Module {
 	return Module{ID: "packages", Name: "Package caches", Scan: scanPackages}
 }
 
+// uvLockTimeout bounds how long `uv cache prune` waits for the cache lock
+// (uv's default is 300 s) when a uv process starts between scan and prune.
+const uvLockTimeout = "UV_LOCK_TIMEOUT=10"
+
 func scanPackages(ctx context.Context, env *Env) Result {
 	var r Result
 	if pod, err := env.LookPath("pod"); err == nil {
@@ -40,10 +44,15 @@ func scanPackages(ctx context.Context, env *Env) Result {
 		} else if dir := firstLine(out); dir != "" {
 			if it, ok := build(env, spec{
 				source: "packages", category: item.Packages, kind: "uv-cache", name: "uv cache", path: dir,
-				argv: []string{uv, "cache", "prune"}, upTo: true,
+				argv: []string{uv, "cache", "prune"}, env: []string{uvLockTimeout}, upTo: true,
 				explain: "Wheels, sources and environments uv reuses. prune removes only unused entries; `uv cache clean` would remove everything.",
 				regen:   "uv sync / uv pip install (network)",
 			}); ok {
+				// A running uv (uv run, uvx, an MCP server started with uvx)
+				// holds the cache lock; prune would wait for it to exit.
+				if env.Running("uv") || env.Running("uvx") {
+					it.Add("uv_running", item.Live, "a uv process is running (uv run, uvx or a server started with them) and holds the cache; prune would wait until it exits")
+				}
 				r.Items = append(r.Items, it)
 			}
 		}

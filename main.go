@@ -178,8 +178,8 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 }
 
 func collect(ctx context.Context, sc *inventory.Scanner, d deps) report.Scan {
-	sources, items, warns := sc.Collect(ctx)
-	return report.Scan{Disk: d.disk(ctx, d.env.Home), Sources: sources, Items: items, Warnings: warns,
+	sources, items, warns, dupes := sc.Collect(ctx)
+	return report.Scan{Disk: d.disk(ctx, d.env.Home), Sources: sources, Items: items, Warnings: warns, Dupes: dupes,
 		Home: d.env.Home, Version: buildVersion()}
 }
 
@@ -187,7 +187,7 @@ func collect(ctx context.Context, sc *inventory.Scanner, d deps) report.Scan {
 // Cancelling (ctrl+c) stops before the next step.
 func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.Executor, d deps) error {
 	start := time.Now()
-	sources, items, warns := sc.Collect(ctx)
+	sources, items, warns, _ := sc.Collect(ctx)
 	for _, s := range sources {
 		if s.Tool != nil {
 			ex.Tools[s.Name] = *s.Tool
@@ -198,7 +198,7 @@ func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.
 	}
 	var pick []item.Item
 	for _, it := range items {
-		if it.Selectable() && it.Level == item.Safe {
+		if it.Auto() {
 			pick = append(pick, it)
 		}
 	}

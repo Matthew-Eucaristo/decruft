@@ -92,7 +92,7 @@ Settings' Storage screen lumps developer data into "Developer" and "System Data"
 
 - **The official way only.** Caches are removed by their own tool's command, folders without one go to the Trash, and family items go back to their own tool, which re-checks them with its own rules. Commands that need `sudo`, and apps that manage their own data (Xcode Archives, Gradle), are shown with the way to remove them, never acted on.
 - **Pinned to what you saw.** Every item carries a fingerprint of its state (path, folder identity, level, command). Before acting, decruft re-reads the item and refuses it if anything changed. It acts on the fresh copy only.
-- **Live means hands off.** DerivedData while Xcode runs, a booted simulator or its runtime, the SDK while Android Studio runs: all shown as live and never selectable.
+- **Live means hands off.** DerivedData while Xcode runs, a booted simulator or its runtime, the SDK while Android Studio runs, uv's cache while a uv process holds it: all shown as live and never selectable.
 - **Trash by default.** `--permanent` deletes folders instead. Official commands delete by their own design, so the confirm sheet and the receipt keep them apart.
 - **Fail closed.** An unknown safety level, an unreadable tool output or a family tool with another contract version means the item is protected or the source is skipped, with a warning.
 - **Read-only modes.** `--list`, `--json` and `--dry-run` never change anything. Folder moves are refused outside the home folder, within two levels of it, and through symlinks.

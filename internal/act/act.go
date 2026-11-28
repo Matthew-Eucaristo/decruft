@@ -72,6 +72,9 @@ type Outcome struct {
 	// Claimed marks a command that reported success while the disk did not
 	// gain what it promised (yet): Docker Desktop and simctl do this.
 	Claimed bool `json:"claimed_not_freed,omitempty"`
+	// InTrash marks a delegated item its tool moved to the Trash, so its
+	// space comes back only when the Trash is emptied.
+	InTrash bool `json:"in_trash,omitempty"`
 }
 
 // Step is one unit of work: a built-in item, or a family tool's batch.
@@ -317,6 +320,7 @@ func (e *Executor) delegate(ctx context.Context, s Step) []Outcome {
 			if r.Estimated > 0 {
 				o.Estimate = r.Estimated
 			}
+			o.InTrash = e.Mode == Trash && trashActions[r.Action]
 			doneEst += o.Estimate
 		case r.Status == "dry_run":
 			o.How = Dry
@@ -341,6 +345,11 @@ func (e *Executor) delegate(ctx context.Context, s Step) []Outcome {
 	return outs
 }
 
+// trashActions are the contract's actions that move folders to the Trash
+// unless --permanent is passed: nodekill, rustkill and flutterkill's trash,
+// fell's retire and strip.
+var trashActions = map[string]bool{"trash": true, "retire": true, "strip": true}
+
 // RunCommand runs an official cleanup command without a terminal: stdin is
 // empty so nothing can prompt, and the tail of its output explains a failure.
 func RunCommand(ctx context.Context, extra []string, argv []string) error {
@@ -349,14 +358,22 @@ func RunCommand(ctx context.Context, extra []string, argv []string) error {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
-		tail := strings.TrimSpace(out.String())
-		if lines := strings.Split(tail, "\n"); len(lines) > 2 {
-			tail = strings.Join(lines[len(lines)-2:], " / ")
-		}
-		if tail != "" {
+		if tail := lastLines(out.String(), 2); tail != "" {
 			return fmt.Errorf("%s: %s", filepath.Base(argv[0]), tail)
 		}
 		return fmt.Errorf("%s: %w", filepath.Base(argv[0]), err)
 	}
 	return nil
+}
+
+// lastLines is the last n non-empty lines of s on one line, joined by " / ",
+// so an error never breaks the receipt's layout.
+func lastLines(s string, n int) string {
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines[max(len(lines)-n, 0):], " / ")
 }
