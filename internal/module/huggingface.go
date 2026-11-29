@@ -133,7 +133,7 @@ func hubCache(env *Env) string {
 		if p == "~" || strings.HasPrefix(p, "~/") {
 			p = filepath.Join(env.Home, p[1:])
 		}
-		return p
+		return filepath.Clean(p)
 	}
 	for _, k := range []string{"HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"} {
 		if d := env.Getenv(k); d != "" {
