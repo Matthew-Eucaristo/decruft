@@ -74,9 +74,10 @@ var Quiet = []string{
 // scan. A command that walks the disk sets its own, longer deadline.
 const readTimeout = 30 * time.Second
 
-// waitDelay is how long a timed-out command's children may keep its output
-// open before the read gives up on them.
-const waitDelay = 5 * time.Second
+// WaitDelay is how long a command's children (a daemon it started) may keep
+// its output open after it exits or times out. A command that exited 0 still
+// succeeded when they outlive it.
+const WaitDelay = 5 * time.Second
 
 func output(ctx context.Context, extra []string, argv ...string) ([]byte, error) {
 	if _, ok := ctx.Deadline(); !ok {
@@ -87,10 +88,13 @@ func output(ctx context.Context, extra []string, argv ...string) ([]byte, error)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(append(os.Environ(), Quiet...), extra...)
 	cmd.Stdin = nil
-	cmd.WaitDelay = waitDelay
+	cmd.WaitDelay = WaitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return out, fmt.Errorf("%s: %w", argv[0], ctx.Err())

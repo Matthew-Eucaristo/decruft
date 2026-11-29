@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/family"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
@@ -334,6 +335,27 @@ func TestCeilingThatFreesLittleIsNotClaimed(t *testing.T) {
 		o := ex.Do(context.Background(), Step{Items: []item.Item{mc.item("cmd")}})[0]
 		if o.How != Freed || o.Claimed == upTo || o.UpTo != upTo || o.Counted() != map[bool]int64{false: 1e9, true: 0}[upTo] {
 			t.Fatalf("upTo %v: %+v", upTo, o)
+		}
+	}
+}
+
+func TestCommandWhoseChildKeepsOutputOpenSucceeds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs /bin/sh")
+	}
+	start := time.Now()
+	if err := RunCommand(context.Background(), nil, []string{"/bin/sh", "-c", "sleep 30 & echo done"}); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 20*time.Second {
+		t.Fatal("waited for the child")
+	}
+}
+
+func TestCeilingIsCountedInFullUntilMeasured(t *testing.T) {
+	for _, how := range []How{Dry, Refused, Failed} {
+		if o := (Outcome{How: how, Estimate: 1e9, Freed: -1, UpTo: true}); o.Counted() != 1e9 {
+			t.Fatalf("%s: %d", how, o.Counted())
 		}
 	}
 }

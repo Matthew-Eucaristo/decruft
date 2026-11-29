@@ -441,27 +441,59 @@ func TestUvCacheIsLiveWhileUvRuns(t *testing.T) {
 
 func hfEnv(t *testing.T, answers map[string]string) *Env {
 	env := fakeEnv(t, answers)
-	mkdir(t, env.Home, ".cache", "huggingface", "hub")
+	hub := mkdir(t, env.Home, ".cache", "huggingface", "hub")
+	answers["hf version"] = "version=2.4.0\n"
+	env.LookPath = func(n string) (string, error) {
+		if n == "hf" {
+			return "/bin/hf", nil
+		}
+		return "", errors.New("no")
+	}
+	env.Output = func(_ context.Context, _ []string, argv ...string) ([]byte, error) {
+		key := strings.ReplaceAll(strings.TrimPrefix(strings.Join(argv, " "), "/bin/"), " --cache-dir="+hub, "")
+		if out, ok := answers[key]; ok {
+			return []byte(out), nil
+		}
+		return nil, errors.New("no answer for " + key)
+	}
 	return env
 }
 
+const hfPruneBlobs = `{"dry_run": true, "revisions": 0, "incomplete": 0, "shared_blobs": 2, "size": "4.7G"}`
+
 func TestHuggingFaceUsesHfCache(t *testing.T) {
 	env := hfEnv(t, map[string]string{
-		"hf cache prune --dry-run --format json": `{"dry_run": true, "revisions": 0, "incomplete": 0, "shared_blobs": 2, "size": "4.7G"}`,
+		"hf cache prune --dry-run --format json": hfPruneBlobs,
 		"hf cache ls --format json":              `[{"id": "model/Systran/faster-whisper-small", "repo_id": "Systran/faster-whisper-small", "repo_type": "model", "size": "486.2M", "last_accessed": "4 weeks ago", "refs": ["main"]}]`,
 	})
 	r := scanHuggingFace(context.Background(), env)
 	if len(r.Items) != 2 || len(r.Warnings) != 0 {
 		t.Fatalf("%+v", r)
 	}
+	hub := filepath.Join(env.Home, ".cache", "huggingface", "hub")
 	prune, repo := r.Items[0], r.Items[1]
-	if prune.Level != item.Safe || prune.Frees != 4_700_000_000 || !slices.Equal(prune.Action.Argv, []string{"/bin/hf", "cache", "prune", "--yes"}) || !prune.Auto() {
+	if prune.Level != item.Safe || prune.Frees != 4_700_000_000 || !slices.Equal(prune.Action.Argv, []string{"/bin/hf", "cache", "prune", "--cache-dir=" + hub, "--yes"}) || !prune.Auto() {
 		t.Fatalf("prune: %+v", prune)
 	}
 	if repo.Level != item.Review || !repo.UpTo || repo.Frees != 486_200_000 || repo.Note != "last used 4 weeks ago" ||
-		!slices.Equal(repo.Action.Argv, []string{"/bin/hf", "cache", "rm", "model/Systran/faster-whisper-small", "--yes"}) ||
-		repo.Path != filepath.Join(env.Home, ".cache", "huggingface", "hub", "models--Systran--faster-whisper-small") {
+		!slices.Equal(repo.Action.Argv, []string{"/bin/hf", "cache", "rm", "--cache-dir=" + hub, "model/Systran/faster-whisper-small", "--yes"}) ||
+		repo.Path != filepath.Join(hub, "models--Systran--faster-whisper-small") {
 		t.Fatalf("repo: %+v", repo)
+	}
+}
+
+// A revision without a ref may be pinned by commit hash, and an incomplete
+// file may be a download in progress: prune is then for the user to decide.
+func TestHuggingFacePruneOfRevisionsOrDownloadsIsReview(t *testing.T) {
+	for _, prune := range []string{
+		`{"dry_run": true, "revisions": 1, "incomplete": 0, "shared_blobs": 0, "size": "665.0"}`,
+		`{"dry_run": true, "revisions": 0, "incomplete": 1, "shared_blobs": 2, "size": "4.7G"}`,
+	} {
+		env := hfEnv(t, map[string]string{"hf cache prune --dry-run --format json": prune, "hf cache ls --format json": `[]`})
+		r := scanHuggingFace(context.Background(), env)
+		if len(r.Items) != 1 || r.Items[0].Level != item.Review || r.Items[0].Auto() {
+			t.Fatalf("%s: %+v", prune, r)
+		}
 	}
 }
 
@@ -474,7 +506,7 @@ func TestHuggingFaceNothingToPrune(t *testing.T) {
 	}
 }
 
-func TestHuggingFaceWithoutACacheAsksNothing(t *testing.T) {
+func TestHuggingFaceWithoutACacheOrBeforeHf2AsksNothing(t *testing.T) {
 	env := fakeEnv(t, map[string]string{"hf": ""})
 	env.Output = func(context.Context, []string, ...string) ([]byte, error) {
 		t.Fatal("hf must not run without a cache folder")
@@ -483,11 +515,46 @@ func TestHuggingFaceWithoutACacheAsksNothing(t *testing.T) {
 	if r := scanHuggingFace(context.Background(), env); len(r.Items)+len(r.Warnings) != 0 {
 		t.Fatalf("%+v", r)
 	}
+	old := hfEnv(t, map[string]string{})
+	old.Output = func(_ context.Context, _ []string, argv ...string) ([]byte, error) {
+		if strings.Join(argv[1:], " ") == "version" {
+			return []byte("1.5.0\n"), nil
+		}
+		t.Fatalf("an hf without prune --format must not be asked: %v", argv)
+		return nil, nil
+	}
+	if r := scanHuggingFace(context.Background(), old); len(r.Items)+len(r.Warnings) != 0 {
+		t.Fatalf("%+v", r)
+	}
 }
 
-func TestHuggingFaceUnknownOutputIsSkipped(t *testing.T) {
-	env := hfEnv(t, map[string]string{"hf cache prune --dry-run --format json": `About to delete`})
-	if r := scanHuggingFace(context.Background(), env); len(r.Items) != 0 || len(r.Warnings) != 1 {
+func TestHuggingFaceReposSurviveAFailedPrune(t *testing.T) {
+	env := hfEnv(t, map[string]string{
+		"hf cache prune --dry-run --format json": `About to delete`,
+		"hf cache ls --format json":              `[{"id": "model/a/b", "repo_id": "a/b", "repo_type": "model", "size": "1.0G"}]`,
+	})
+	if r := scanHuggingFace(context.Background(), env); len(r.Items) != 1 || len(r.Warnings) != 1 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestHubCacheResolvesLikeHuggingfaceHub(t *testing.T) {
+	vars := map[string]string{}
+	env := &Env{Home: "/h", Getenv: func(k string) string { return vars[k] }}
+	cases := []struct {
+		set  map[string]string
+		want string
+	}{
+		{map[string]string{}, "/h/.cache/huggingface/hub"},
+		{map[string]string{"XDG_CACHE_HOME": "/x"}, "/x/huggingface/hub"},
+		{map[string]string{"HF_HOME": "~/hf"}, "/h/hf/hub"},
+		{map[string]string{"HUGGINGFACE_HUB_CACHE": "$DATA/legacy", "DATA": "/d"}, "/d/legacy"},
+		{map[string]string{"HF_HUB_CACHE": "~/.cache/huggingface/hub", "HF_HOME": "/ignored"}, "/h/.cache/huggingface/hub"},
+	}
+	for _, c := range cases {
+		vars = c.set
+		if got := hubCache(env); got != filepath.FromSlash(c.want) {
+			t.Errorf("%v: %s, want %s", c.set, got, c.want)
+		}
 	}
 }
