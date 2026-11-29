@@ -209,7 +209,7 @@ func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.
 	r := report.Receipt{Before: d.free(d.env.Home)}
 	for _, st := range act.Plan(pick) {
 		for _, o := range ex.Do(ctx, st) {
-			fmt.Fprintf(w, "%-10s %9s  %s\n", o.How, format.Bytes(o.Estimate), o.Name)
+			fmt.Fprintf(w, "%-10s %9s  %s\n", o.How, format.Bytes(o.Counted()), o.Name)
 			r.Outcomes = append(r.Outcomes, o)
 		}
 		for _, it := range st.Items {

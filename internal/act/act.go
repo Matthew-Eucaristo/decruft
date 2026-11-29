@@ -70,11 +70,23 @@ type Outcome struct {
 	Freed int64  `json:"freed_bytes_measured"`
 	Error string `json:"error,omitempty"`
 	// Claimed marks a command that reported success while the disk did not
-	// gain what it promised (yet): Docker Desktop and simctl do this.
+	// gain what it promised (yet): simctl does this.
 	Claimed bool `json:"claimed_not_freed,omitempty"`
+	// UpTo marks an estimate that is only a ceiling (uv cache prune, docker
+	// system prune): the receipt counts what was measured instead.
+	UpTo bool `json:"estimate_is_ceiling,omitempty"`
 	// InTrash marks a delegated item its tool moved to the Trash, so its
 	// space comes back only when the Trash is emptied.
 	InTrash bool `json:"in_trash,omitempty"`
+}
+
+// Counted is what the receipt credits: the estimate, or for a ceiling the
+// measured gain, never more than the ceiling.
+func (o Outcome) Counted() int64 {
+	if !o.UpTo {
+		return o.Estimate
+	}
+	return min(max(o.Freed, 0), o.Estimate)
 }
 
 // Step is one unit of work: a built-in item, or a family tool's batch.
@@ -136,7 +148,7 @@ func (e *Executor) Do(ctx context.Context, s Step) []Outcome {
 
 func outcome(it item.Item, how How) Outcome {
 	o := Outcome{ID: it.ID, Name: it.Name, Source: it.Source, Category: it.Category, How: how, Kind: it.Action.Kind,
-		Estimate: max(it.Size(), 0), Freed: -1}
+		Estimate: max(it.Size(), 0), Freed: -1, UpTo: it.UpTo}
 	switch {
 	case len(it.Action.Argv) > 0:
 		o.What = it.Action.CommandLine()
@@ -254,7 +266,7 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 	if after := e.Free(e.Home); before >= 0 && after >= 0 {
 		o.Freed = after - before
 	}
-	if o.How == Freed && o.Estimate > 50e6 && o.Freed >= 0 && o.Freed < o.Estimate/10 {
+	if o.How == Freed && !o.UpTo && o.Estimate > 50e6 && o.Freed >= 0 && o.Freed < o.Estimate/10 {
 		o.Claimed = true
 	}
 	return o
