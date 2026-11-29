@@ -319,3 +319,21 @@ func TestLastLinesSplitsProgressAndCaps(t *testing.T) {
 		t.Fatalf("%d runes", len([]rune(got)))
 	}
 }
+
+func TestCeilingThatFreesLittleIsNotClaimed(t *testing.T) {
+	for _, upTo := range []bool{false, true} {
+		mc := newMachine(t)
+		items := mc.items
+		mc.items = func(home string) []item.Item {
+			out := items(home)
+			out[0].UpTo = upTo
+			return out
+		}
+		ex := mc.executor(Trash)
+		ex.Run = func(context.Context, []string, []string) error { return nil }
+		o := ex.Do(context.Background(), Step{Items: []item.Item{mc.item("cmd")}})[0]
+		if o.How != Freed || o.Claimed == upTo || o.UpTo != upTo || o.Counted() != map[bool]int64{false: 1e9, true: 0}[upTo] {
+			t.Fatalf("upTo %v: %+v", upTo, o)
+		}
+	}
+}

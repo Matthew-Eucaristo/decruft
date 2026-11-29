@@ -236,7 +236,7 @@ func (r Receipt) Buckets() (trashed, deleted, freed, delegated, dry Bucket, refu
 			deleted.Bytes += o.Estimate
 			deleted.Items++
 		case act.Freed:
-			freed.Bytes += o.Estimate
+			freed.Bytes += o.Counted()
 			freed.Items++
 			if !cmds[shortCommand(o.What)] {
 				cmds[shortCommand(o.What)] = true

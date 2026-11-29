@@ -65,7 +65,7 @@ func TestReceiptKeepsKindsApart(t *testing.T) {
 		{Name: "c", How: act.Delegated, Source: "nodekill", Estimate: 2e9, InTrash: true},
 		{Name: "f", How: act.Delegated, Source: "nodekill", Estimate: 5e8},
 		{Name: "d", How: act.Refused, Estimate: 1e9, Error: "changed since the scan"},
-		{Name: "e", How: act.Freed, Estimate: 4e9, What: "docker system prune --force", Claimed: true},
+		{Name: "e", How: act.Freed, Estimate: 4e9, What: "xcrun simctl runtime delete X", Claimed: true},
 	}}
 	text := strings.Join(r.Lines(), "\n")
 	for _, want := range []string{"Moved to " + trash.Name, "1.0 GB", "Freed now", "go clean -cache", "Delegated", "nodekill ×2", "2.0 GB of it went to the " + trash.Name,
@@ -84,5 +84,20 @@ func TestDryRunReceipt(t *testing.T) {
 	text := strings.Join(r.Lines(), "\n")
 	if !strings.Contains(text, "Would free (dry run)") || strings.Contains(text, "Free space") {
 		t.Fatal(text)
+	}
+}
+
+func TestReceiptCountsACeilingAsMeasured(t *testing.T) {
+	r := Receipt{Before: 10e9, After: 13e9, Outcomes: []act.Outcome{
+		{Name: "go", How: act.Freed, Estimate: 3e9, Freed: 3e9, What: "go clean -cache"},
+		{Name: "uv", How: act.Freed, Estimate: 1.4e9, Freed: 2e6, UpTo: true, What: "uv cache prune"},
+	}}
+	freed := func() int64 { _, _, f, _, _, _, _, _ := r.Buckets(); return f.Bytes }
+	if got := freed(); got != 3e9+2e6 {
+		t.Fatalf("freed %d", got)
+	}
+	r.Outcomes[1].Freed = 9e9
+	if got := freed(); got != 3e9+1.4e9 {
+		t.Fatalf("a ceiling is never exceeded: %d", got)
 	}
 }
