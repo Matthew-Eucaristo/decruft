@@ -66,12 +66,17 @@ var Quiet = []string{
 	"HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_INSTALL_CLEANUP=1",
 	"HOMEBREW_NO_ANALYTICS=1", "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8", "NO_COLOR=1",
 	"DOCKER_CLI_HINTS=false", "PIP_DISABLE_PIP_VERSION_CHECK=1", "PIP_NO_INPUT=1",
+	"HF_HUB_OFFLINE=1", "HF_HUB_DISABLE_UPDATE_CHECK=1", "HF_HUB_DISABLE_TELEMETRY=1",
 }
 
 // readTimeout bounds a read-only command whose caller set no deadline, so
 // one stuck tool (a Docker daemon that does not answer) cannot hold the
 // scan. A command that walks the disk sets its own, longer deadline.
 const readTimeout = 30 * time.Second
+
+// waitDelay is how long a timed-out command's children may keep its output
+// open before the read gives up on them.
+const waitDelay = 5 * time.Second
 
 func output(ctx context.Context, extra []string, argv ...string) ([]byte, error) {
 	if _, ok := ctx.Deadline(); !ok {
@@ -82,6 +87,7 @@ func output(ctx context.Context, extra []string, argv ...string) ([]byte, error)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(append(os.Environ(), Quiet...), extra...)
 	cmd.Stdin = nil
+	cmd.WaitDelay = waitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

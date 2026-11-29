@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 )
@@ -80,7 +81,8 @@ func TestDerivedDataNamesItsProject(t *testing.T) {
 	for _, it := range scanXcode(context.Background(), env).Items {
 		byName[it.Name] = it
 	}
-	if it, ok := byName["DerivedData · Runner (shop/ios)"]; !ok || it.Note != "last opened 2026-11-28" {
+	opened := time.Date(2026, 11, 28, 20, 59, 37, 0, time.UTC).Local().Format("2006-01-02")
+	if it, ok := byName["DerivedData · Runner (shop/ios)"]; !ok || it.Note != "last opened "+opened {
 		t.Fatalf("%+v", byName)
 	}
 	if it := byName["DerivedData · Runner (gone/ios)"]; !strings.Contains(it.Note, "~/dev/gone/ios/Runner.xcworkspace no longer exists") {
@@ -91,5 +93,17 @@ func TestDerivedDataNamesItsProject(t *testing.T) {
 	}
 	if it := byName["DerivedData · SDK explicit modules"]; !it.Regrows {
 		t.Fatalf("shared caches regrow: %+v", byName)
+	}
+}
+
+func TestProjectGoneOnlyWhenCertain(t *testing.T) {
+	home := t.TempDir()
+	if !projectGone(filepath.Join(home, "dev", "gone", "Runner.xcworkspace"), home) {
+		t.Fatal("a deleted project under home is gone")
+	}
+	for _, ws := range []string{"/Volumes/External/app/Runner.xcworkspace", filepath.Join(home, "Documents", "gone", "Runner.xcworkspace"), home} {
+		if projectGone(ws, home) {
+			t.Fatalf("%s reported gone", ws)
+		}
 	}
 }

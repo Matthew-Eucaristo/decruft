@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -56,9 +58,9 @@ func scanXcode(ctx context.Context, env *Env) Result {
 		if ws, opened := derivedInfo(d); ws != "" {
 			where[it.ID] = projectLabel(ws)
 			if !opened.IsZero() {
-				it.Note = "last opened " + opened.Format("2006-01-02")
+				it.Note = "last opened " + opened.Local().Format("2006-01-02")
 			}
-			if _, err := os.Stat(ws); err != nil {
+			if projectGone(ws, env.Home) {
 				it.Note = joinNote(it.Note, "its project "+format.Tilde(ws, env.Home)+" no longer exists")
 			}
 		}
@@ -159,6 +161,23 @@ func derivedInfo(dir string) (workspace string, opened time.Time) {
 		}
 	}
 	return workspace, opened
+}
+
+// projectGone reports a workspace that is certainly deleted. Paths on other
+// volumes (an unplugged drive) and in the folders macOS asks permission for
+// (Desktop, Documents, Downloads, iCloud Drive) are not checked: they would
+// look missing or trigger a privacy prompt the scan did not ask for.
+func projectGone(ws, home string) bool {
+	if strings.HasPrefix(ws, "/Volumes/") {
+		return false
+	}
+	for _, d := range []string{"Desktop", "Documents", "Downloads", filepath.Join("Library", "Mobile Documents")} {
+		if strings.HasPrefix(ws, filepath.Join(home, d)+string(filepath.Separator)) {
+			return false
+		}
+	}
+	_, err := os.Stat(ws)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // projectLabel names the folder a workspace lives in by its last two parts:

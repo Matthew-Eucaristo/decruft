@@ -366,14 +366,21 @@ func RunCommand(ctx context.Context, extra []string, argv []string) error {
 	return nil
 }
 
-// lastLines is the last n non-empty lines of s on one line, joined by " / ",
-// so an error never breaks the receipt's layout.
+// lastLines is the last n non-empty lines of s on one line, joined by " / "
+// and cut to maxErrLine characters, so an error never breaks the receipt's
+// layout. Carriage returns (progress bars) end a line too.
 func lastLines(s string, n int) string {
 	var lines []string
-	for _, l := range strings.Split(s, "\n") {
+	for _, l := range strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' }) {
 		if l = strings.TrimSpace(l); l != "" {
 			lines = append(lines, l)
 		}
 	}
-	return strings.Join(lines[max(len(lines)-n, 0):], " / ")
+	out := []rune(strings.Join(lines[max(len(lines)-n, 0):], " / "))
+	if len(out) > maxErrLine {
+		out = append(out[:maxErrLine-1], '…')
+	}
+	return string(out)
 }
+
+const maxErrLine = 300
