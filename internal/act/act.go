@@ -80,10 +80,10 @@ type Outcome struct {
 	InTrash bool `json:"in_trash,omitempty"`
 }
 
-// Counted is what the receipt credits: the estimate, or for a ceiling the
-// measured gain, never more than the ceiling.
+// Counted is what the receipt credits: the estimate, or for a ceiling a
+// command freed, the measured gain, never more than the ceiling.
 func (o Outcome) Counted() int64 {
-	if !o.UpTo {
+	if !o.UpTo || o.How != Freed {
 		return o.Estimate
 	}
 	return min(max(o.Freed, 0), o.Estimate)
@@ -230,7 +230,7 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 		return refuse(it, why)
 	}
 	// Act on what the module says now; keep the size the user saw.
-	fresh.Bytes, fresh.Frees, fresh.UpTo = it.Bytes, it.Frees, it.UpTo
+	fresh.Bytes, fresh.Frees = it.Bytes, it.Frees
 	it = fresh
 	if it.Action.Kind == item.Trash {
 		if err := e.guard(it.Path); err != nil {
@@ -367,9 +367,10 @@ var trashActions = map[string]bool{"trash": true, "retire": true, "strip": true}
 func RunCommand(ctx context.Context, extra []string, argv []string) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(append(os.Environ(), module.Quiet...), extra...)
+	cmd.WaitDelay = module.WaitDelay
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if tail := lastLines(out.String(), 2); tail != "" {
 			return fmt.Errorf("%s: %s", filepath.Base(argv[0]), tail)
 		}

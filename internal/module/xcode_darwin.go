@@ -165,13 +165,13 @@ func derivedInfo(dir string) (workspace string, opened time.Time) {
 
 // projectGone reports a workspace that is certainly deleted. Paths on other
 // volumes (an unplugged drive) and in the folders macOS asks permission for
-// (Desktop, Documents, Downloads, iCloud Drive) are not checked: they would
+// (Desktop, Documents, Downloads, iCloud Drive, cloud storage) are not checked: they would
 // look missing or trigger a privacy prompt the scan did not ask for.
 func projectGone(ws, home string) bool {
 	if strings.HasPrefix(ws, "/Volumes/") {
 		return false
 	}
-	for _, d := range []string{"Desktop", "Documents", "Downloads", filepath.Join("Library", "Mobile Documents")} {
+	for _, d := range []string{"Desktop", "Documents", "Downloads", filepath.Join("Library", "Mobile Documents"), filepath.Join("Library", "CloudStorage")} {
 		if strings.HasPrefix(ws, filepath.Join(home, d)+string(filepath.Separator)) {
 			return false
 		}
