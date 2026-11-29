@@ -438,3 +438,56 @@ func TestUvCacheIsLiveWhileUvRuns(t *testing.T) {
 		}
 	}
 }
+
+func hfEnv(t *testing.T, answers map[string]string) *Env {
+	env := fakeEnv(t, answers)
+	mkdir(t, env.Home, ".cache", "huggingface", "hub")
+	return env
+}
+
+func TestHuggingFaceUsesHfCache(t *testing.T) {
+	env := hfEnv(t, map[string]string{
+		"hf cache prune --dry-run --format json": `{"dry_run": true, "revisions": 0, "incomplete": 0, "shared_blobs": 2, "size": "4.7G"}`,
+		"hf cache ls --format json":              `[{"id": "model/Systran/faster-whisper-small", "repo_id": "Systran/faster-whisper-small", "repo_type": "model", "size": "486.2M", "last_accessed": "4 weeks ago", "refs": ["main"]}]`,
+	})
+	r := scanHuggingFace(context.Background(), env)
+	if len(r.Items) != 2 || len(r.Warnings) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	prune, repo := r.Items[0], r.Items[1]
+	if prune.Level != item.Safe || prune.Frees != 4_700_000_000 || !slices.Equal(prune.Action.Argv, []string{"/bin/hf", "cache", "prune", "--yes"}) || !prune.Auto() {
+		t.Fatalf("prune: %+v", prune)
+	}
+	if repo.Level != item.Review || !repo.UpTo || repo.Frees != 486_200_000 || repo.Note != "last used 4 weeks ago" ||
+		!slices.Equal(repo.Action.Argv, []string{"/bin/hf", "cache", "rm", "model/Systran/faster-whisper-small", "--yes"}) ||
+		repo.Path != filepath.Join(env.Home, ".cache", "huggingface", "hub", "models--Systran--faster-whisper-small") {
+		t.Fatalf("repo: %+v", repo)
+	}
+}
+
+func TestHuggingFaceNothingToPrune(t *testing.T) {
+	for _, prune := range []string{`{"dry_run": true, "revisions": 0, "incomplete": 0, "shared_blobs": 0, "size": "0.0"}`, ""} {
+		env := hfEnv(t, map[string]string{"hf cache prune --dry-run --format json": prune, "hf cache ls --format json": `[]`})
+		if r := scanHuggingFace(context.Background(), env); len(r.Items)+len(r.Warnings) != 0 {
+			t.Fatalf("%q: %+v", prune, r)
+		}
+	}
+}
+
+func TestHuggingFaceWithoutACacheAsksNothing(t *testing.T) {
+	env := fakeEnv(t, map[string]string{"hf": ""})
+	env.Output = func(context.Context, []string, ...string) ([]byte, error) {
+		t.Fatal("hf must not run without a cache folder")
+		return nil, nil
+	}
+	if r := scanHuggingFace(context.Background(), env); len(r.Items)+len(r.Warnings) != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestHuggingFaceUnknownOutputIsSkipped(t *testing.T) {
+	env := hfEnv(t, map[string]string{"hf cache prune --dry-run --format json": `About to delete`})
+	if r := scanHuggingFace(context.Background(), env); len(r.Items) != 0 || len(r.Warnings) != 1 {
+		t.Fatalf("%+v", r)
+	}
+}

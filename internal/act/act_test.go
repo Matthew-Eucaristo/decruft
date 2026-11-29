@@ -310,3 +310,12 @@ func TestCommandErrorIsOneLine(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestLastLinesSplitsProgressAndCaps(t *testing.T) {
+	if got := lastLines("Downloading 10%\rDownloading 90%\rError: disk full\n", 2); got != "Downloading 90% / Error: disk full" {
+		t.Fatalf("%q", got)
+	}
+	if got := lastLines(strings.Repeat("x", 1000), 1); len([]rune(got)) != maxErrLine || !strings.HasSuffix(got, "…") {
+		t.Fatalf("%d runes", len([]rune(got)))
+	}
+}

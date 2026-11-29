@@ -1,6 +1,6 @@
 # Built-in modules: commands and sources
 
-Each module offers only what its tool can remove with its own documented command. Where there is no such command, the item is shown with the owner's way to remove it, or not offered. Commands run with stdin closed and a quiet environment (`HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_CLEANUP`, `NO_COLOR`, `PIP_NO_INPUT`, …), so nothing prompts, updates itself or phones home.
+Each module offers only what its tool can remove with its own documented command. Where there is no such command, the item is shown with the owner's way to remove it, or not offered. Commands run with stdin closed and a quiet environment (`HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_CLEANUP`, `NO_COLOR`, `PIP_NO_INPUT`, `HF_HUB_OFFLINE`, …), so nothing prompts, updates itself or phones home.
 
 | Module | Read with | Removed with | Source |
 |---|---|---|---|
@@ -15,6 +15,7 @@ Each module offers only what its tool can remove with its own documented command
 | CocoaPods | `~/Library/Caches/CocoaPods` (or `CP_CACHE_DIR`) | `pod cache clean --all` | [pod cache clean](https://guides.cocoapods.org/terminal/commands.html#pod_cache_clean) |
 | uv | `uv cache dir` | `uv cache prune` (unused entries only; hand-deleting leaves the cache inconsistent). Live while a `uv` or `uvx` process runs: it holds the cache lock and prune would wait for it; run with `UV_LOCK_TIMEOUT=10` instead of uv's 300 s for one that starts in between | [uv cache](https://docs.astral.sh/uv/concepts/cache/) |
 | pip | `pip3 cache dir` (skipped when caching is disabled) | `pip3 cache purge` | [pip cache](https://pip.pypa.io/en/stable/cli/pip_cache/) |
+| Hugging Face | `hf cache prune --dry-run --format json`, `hf cache ls --format json` (sizes are decimal, as `hf` prints them; skipped when the Hub cache folder, `HF_HUB_CACHE` or `HF_HOME/hub`, does not exist) | `hf cache prune --yes`: revisions no branch or tag points to, interrupted downloads, shared blobs no cached repo references. `hf cache rm <repo> --yes` per repo (review; files shared with another repo stay). Runs with `HF_HUB_OFFLINE=1` and `HF_HUB_DISABLE_UPDATE_CHECK=1`, so `hf` makes no request | [Manage the cache](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache) |
 | Docker | `docker system df --format '{{json .}}'` | `docker system prune --force` (stopped containers, unused networks, dangling images, build cache; never volumes) | [docker system prune](https://docs.docker.com/reference/cli/docker/system/prune/) |
 | Android SDK packages | `ndk/*`, `system-images/*/*/*` under `ANDROID_HOME` | `sdkmanager --uninstall "<package>"` from the SDK's command-line tools; each NDK names the projects under the roots that use it (literal `ndkVersion`, `flutter.ndkVersion` resolved from the Flutter SDK, React Native's `libs.versions.toml` default) and stays review either way, since the Android Gradle plugin may use an unnamed version as its default | [sdkmanager](https://developer.android.com/tools/sdkmanager) |
 | Android emulators | `~/.android/avd/*.avd` | `avdmanager delete avd -n <name>` | [avdmanager](https://developer.android.com/tools/avdmanager) |

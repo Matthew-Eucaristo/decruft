@@ -195,6 +195,7 @@
           <li><span>CocoaPods</span><code>pod cache clean --all</code><span class="lv safe">● safe</span></li>
           <li><span>uv</span><code>uv cache prune</code><span class="lv safe">● safe</span></li>
           <li><span>pip</span><code>pip cache purge</code><span class="lv safe">● safe</span></li>
+          <li><span>Hugging Face</span><code>hf cache prune</code><span class="lv safe">● safe</span></li>
         </ul>
       </article>
       <article class="cat" style="--c:#E879B9">
@@ -421,7 +422,7 @@ brew untap matthew-eucaristo/tap            # if you no longer use the tap</code
     <details><summary>Will it delete something I need?</summary><p>Only what you select, and only through the owning tool's documented command or a move to the Trash. Anything that needs judgement is marked <span class="lv review">▲ review</span> and is never taken by <code>s</code> or <code>--yes</code>. Archives, Gradle and anything behind <code>sudo</code> are shown with instructions and never acted on.</p></details>
     <details><summary>Why not just <code>rm -rf ~/Library/Developer</code>?</summary><p>Because tools keep state about their own files. Go's module cache is read-only, so plain <code>rm</code> fails half-way; uv's cache goes inconsistent if you delete it by hand; simulator runtimes are registered with CoreSimulator. The official command is the one that leaves the tool in a correct state.</p></details>
     <details><summary>Why does it say “claimed, not freed”?</summary><p>Because decruft measures free space before and after with <code>statfs</code>. If a command frees far less than it promised (APFS clones, snapshots holding blocks), the receipt says so instead of repeating the promise.</p></details>
-    <details><summary>Does it phone home?</summary><p>No. decruft makes no network requests and keeps no state. Commands it runs get a quiet environment (<code>HOMEBREW_NO_AUTO_UPDATE</code>, <code>NO_COLOR</code>, <code>PIP_NO_INPUT</code>…) so nothing updates itself either. This page loads nothing from third parties, too.</p></details>
+    <details><summary>Does it phone home?</summary><p>No. decruft makes no network requests and keeps no state. Commands it runs get a quiet environment (<code>HOMEBREW_NO_AUTO_UPDATE</code>, <code>NO_COLOR</code>, <code>PIP_NO_INPUT</code>, <code>HF_HUB_OFFLINE</code>…) so nothing updates itself either. This page loads nothing from third parties, too.</p></details>
     <details><summary>Do I need fell, rustkill, nodekill and flutterkill?</summary><p>No. Homebrew installs them for you, but decruft skips any that are missing, and <code>--no-family</code> uses built-in modules only.</p></details>
     <details><summary>How is this different from other Mac cleaners?</summary><p>It is a developer tool, not a system tuner: it knows what Xcode, Go, Homebrew and Docker are, uses their commands, explains every item, and proves the result with a measured receipt. Open source, MIT, a single binary you can audit.</p></details>
     <details><summary>I found a bug that touches the wrong thing.</summary><p>That is a security issue. Please report it privately through <a href="https://github.com/Matthew-Eucaristo/decruft/security/advisories/new">GitHub Security Advisories</a>, not a public issue.</p></details>
