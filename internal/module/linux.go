@@ -43,6 +43,9 @@ func scanLinux(ctx context.Context, env *Env) Result {
 			}
 		}
 	}
+	if pacman, err := env.LookPath("pacman"); err == nil {
+		r.Items = append(r.Items, pacmanItems(ctx, env, pacman, sudo)...)
+	}
 	if jc, err := env.LookPath("journalctl"); err == nil {
 		if out, err := env.Output(ctx, nil, jc, "--disk-usage"); err == nil {
 			// "Archived and active journals take up 1.2G in the file system."
@@ -70,4 +73,71 @@ func scanLinux(ctx context.Context, env *Env) Result {
 		}
 	}
 	return r
+}
+
+// pacmanItems: Arch's package cache, pruned by paccache (keeps the last three
+// versions of each package, sized by its own dry run) or else pacman -Sc,
+// and orphaned dependencies (pacman -Qdtq). Both need root: shown, never run.
+func pacmanItems(ctx context.Context, env *Env, pacman string, sudo func(*item.Item, ...string)) []item.Item {
+	var out []item.Item
+	cache := "/var/cache/pacman/pkg"
+	if conf, err := env.LookPath("pacman-conf"); err == nil {
+		if b, err := env.Output(ctx, nil, conf, "CacheDir"); err == nil && firstLine(b) != "" {
+			cache = firstLine(b)
+		}
+	}
+	if it, ok := build(env, spec{source: "system", category: item.System, kind: "pacman-cache", name: "pacman package cache", path: cache,
+		explain: "Package files pacman downloaded to install or upgrade. paccache keeps the last three versions of each, for downgrades."}); ok {
+		argv := []string{"pacman", "-Sc"}
+		if pc, err := env.LookPath("paccache"); err == nil {
+			argv = []string{"paccache", "-r"}
+			b, err := env.Output(ctx, nil, pc, "-d", "--nocolor")
+			switch n := paccacheSaved(string(b)); {
+			case err == nil && n >= 0:
+				it.Bytes, it.Frees = n, n
+			case err == nil && strings.Contains(string(b), "no candidate packages"):
+				it.Bytes, it.Frees = 0, 0
+			default:
+				it.UpTo = true
+			}
+		} else {
+			it.UpTo = true
+		}
+		sudo(&it, argv...)
+		if it.Bytes > 0 {
+			out = append(out, it)
+		}
+	}
+	b, err := env.Output(ctx, nil, pacman, "-Qdtq")
+	names := strings.Fields(string(b))
+	if err != nil || len(names) == 0 {
+		return out
+	}
+	it, _ := build(env, spec{source: "system", category: item.System, kind: "pacman-orphans",
+		name:    fmt.Sprintf("Orphaned packages (%d)", len(names)),
+		explain: "Packages installed as dependencies that nothing needs any more: " + list(names, 6) + "."}, strings.Join(names, ","))
+	if info, err := env.Output(ctx, nil, append([]string{pacman, "-Qi"}, names...)...); err == nil {
+		var n int64
+		for _, l := range strings.Split(string(info), "\n") {
+			if k, v, ok := strings.Cut(l, ":"); ok && strings.TrimSpace(k) == "Installed Size" {
+				n += max(parseSize(v), 0)
+			}
+		}
+		if n > 0 {
+			it.Bytes, it.Frees = n, n
+		}
+	}
+	sudo(&it, append([]string{"pacman", "-Rns"}, names...)...)
+	return append(out, it)
+}
+
+// paccacheSaved reads "==> finished dry run: 12 candidates (disk space
+// saved: 345.67 MiB)".
+func paccacheSaved(s string) int64 {
+	_, after, ok := strings.Cut(s, "disk space saved:")
+	if !ok {
+		return -1
+	}
+	v, _, _ := strings.Cut(after, ")")
+	return parseSize(v)
 }

@@ -1,0 +1,40 @@
+# Maintainer: Matthew Eucaristo
+pkgname=decruft
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="See and reclaim what a developer's machine accumulates, the official way"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Matthew-Eucaristo/decruft"
+license=('MIT')
+depends=('glibc' 'fell' 'flutterkill' 'nodekill' 'rustkill')
+makedepends=('go')
+optdepends=('pacman-contrib: size the package cache paccache would prune')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('efeebaea7f16e6ba06e2ba5b095de00352ca7a564968770e7db3c3a889531f54')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export GOPATH="$srcdir/gopath"
+  go mod download -modcacherw
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export GOPATH="$srcdir/gopath"
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  go build -ldflags "-linkmode=external -X main.version=$pkgver" -o "$pkgname" .
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export GOPATH="$srcdir/gopath"
+  go test ./...
+  ./"$pkgname" --version | grep -qF "$pkgver"
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 "$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

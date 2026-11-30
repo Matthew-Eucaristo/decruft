@@ -66,6 +66,7 @@ Built-in modules use the one official command each area has. decruft shows that 
 | Android | NDKs, system images · emulators | `sdkmanager --uninstall <pkg>` · `avdmanager delete avd -n <name>`; shown only without the SDK command-line tools | review |
 | Gradle | `~/.gradle/caches`, wrapper distributions | shown only: Gradle expires unused entries itself and has no prune command | protected |
 | AI agents | Claude Code transcripts, the Claude app's VM bundle and scratch workspaces, Codex, Gemini CLI, Copilot CLI, opencode, Kilo, Continue, Windsurf, and Cline, Roo Code and Kilo Code tasks in VS Code, Cursor or Windsurf | shown only, with the agent's own way: a retention setting (Claude Code's `cleanupPeriodDays`, default 30 days), its command or its app. It is your history with the agent, so decruft never removes it | protected |
+| Linux | pacman cache · orphaned packages (Arch, Omarchy) | shown with the command (`sudo paccache -r`, `sudo pacman -Rns <orphans>`), sized by `paccache -d` and `pacman -Qi` | protected |
 | Linux | apt downloads · unused packages · journal | shown with the command (`sudo apt-get clean`, `sudo apt-get autoremove`, `sudo journalctl --vacuum-time=2weeks`); decruft never runs sudo | protected |
 | Linux | unused Flatpak runtimes (user) | `flatpak uninstall --user --unused` | review |
 

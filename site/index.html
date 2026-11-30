@@ -246,6 +246,7 @@
       <article class="cat" style="--c:#9AA5B1">
         <header><i></i><h3>System packages <small>Linux</small></h3></header>
         <ul>
+          <li><span>pacman cache, orphaned packages (Arch, Omarchy)</span><code>sudo paccache -r</code><span class="lv protected">■ shown, never sudo</span></li>
           <li><span>apt downloads, unused packages, journal</span><code>sudo apt-get clean</code><span class="lv protected">■ shown, never sudo</span></li>
           <li><span>Unused Flatpak runtimes (user)</span><code>flatpak uninstall --user --unused</code><span class="lv review">▲ review</span></li>
         </ul>
@@ -407,7 +408,7 @@ decruft --no-family</code></pre>
 
     <div class="platforms">
       <div><b>macOS</b><span>first-class: Xcode, simulators, purgeable, snapshots, Trash</span></div>
-      <div><b>Linux</b><span>supported: apt, journald and Flatpak join the cross-platform modules</span></div>
+      <div><b>Linux</b><span>supported: pacman, apt, journald and Flatpak join the cross-platform modules</span></div>
       <div><b>Windows</b><span>cross-platform modules: Go, packages, Docker, Android, family</span></div>
     </div>
 

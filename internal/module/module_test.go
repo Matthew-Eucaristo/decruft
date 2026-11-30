@@ -606,3 +606,48 @@ func TestAgentsFollowTheirHomeVariables(t *testing.T) {
 		t.Fatalf("no Claude note on Codex: %+v", r.Items[0])
 	}
 }
+
+func TestPacmanCacheAndOrphansAreShownWithTheirCommands(t *testing.T) {
+	env := fakeEnv(t, nil)
+	cache := mkdir(t, env.Home, "pkg")
+	answers := map[string]string{
+		"pacman-conf CacheDir":         cache + "\n",
+		"paccache -d --nocolor":        "==> Candidate packages:\nfoo-1.0-1-x86_64.pkg.tar.zst\n\n==> finished dry run: 1 candidates (disk space saved: 345.67 MiB)\n",
+		"pacman -Qdtq":                 "libfoo\npython-bar\n",
+		"pacman -Qi libfoo python-bar": "Name            : libfoo\nInstalled Size  : 1.50 MiB\n\nName            : python-bar\nInstalled Size  : 512.00 KiB\n",
+	}
+	env.LookPath = func(n string) (string, error) {
+		if n == "pacman" || n == "pacman-conf" || n == "paccache" {
+			return "/bin/" + n, nil
+		}
+		return "", errors.New("not found")
+	}
+	env.Output = func(_ context.Context, _ []string, argv ...string) ([]byte, error) {
+		if out, ok := answers[strings.TrimPrefix(strings.Join(argv, " "), "/bin/")]; ok {
+			return []byte(out), nil
+		}
+		return nil, errors.New("no answer")
+	}
+	byKind := map[string]item.Item{}
+	for _, it := range scanLinux(context.Background(), env).Items {
+		if it.Selectable() || it.Action.Argv[0] != "sudo" {
+			t.Fatalf("root commands are shown only: %+v", it)
+		}
+		byKind[it.Kind] = it
+	}
+	if c := byKind["pacman-cache"]; c.Path != cache || c.Bytes != parseSize("345.67 MiB") || strings.Join(c.Action.Argv, " ") != "sudo paccache -r" {
+		t.Fatalf("%+v", c)
+	}
+	if o := byKind["pacman-orphans"]; o.Name != "Orphaned packages (2)" || o.Bytes != 1.5*(1<<20)+512*(1<<10) || strings.Join(o.Action.Argv, " ") != "sudo pacman -Rns libfoo python-bar" {
+		t.Fatalf("%+v", o)
+	}
+	answers["paccache -d --nocolor"] = "==> no candidate packages found for pruning\n"
+	delete(answers, "pacman -Qdtq")
+	if r := scanLinux(context.Background(), env); len(r.Items) != 0 {
+		t.Fatalf("nothing to prune, no orphans: %+v", r.Items)
+	}
+	answers["paccache -d --nocolor"] = "something else\n"
+	if r := scanLinux(context.Background(), env); len(r.Items) != 1 || !r.Items[0].UpTo || r.Items[0].Bytes != 4096 {
+		t.Fatalf("unreadable dry run: measured, as a ceiling: %+v", r.Items)
+	}
+}
