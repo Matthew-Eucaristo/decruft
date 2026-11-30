@@ -141,7 +141,7 @@ func (f *Family) convert(t Tool, c contractItem) item.Item {
 		case allowed["retire"]:
 			d.Action, d.Text = "retire", "fell retire: saves a rescue bundle, moves the checkout to the Trash, then prunes git's record"
 		case allowed["strip"] && c.Strippable != nil && c.Strippable.Allocated > 0:
-			d.Action, d.Text = "strip", "fell strip: deletes the rebuildable artifacts; the worktree stays"
+			d.Action, d.Text = "strip", "fell strip: "+removes(it.Level, "the rebuildable artifacts")+"; the worktree stays"
 			it.Bytes, it.Frees = c.Strippable.Allocated, c.Strippable.exclusive()
 		}
 		if it.Explain == "" {
@@ -150,7 +150,7 @@ func (f *Family) convert(t Tool, c contractItem) item.Item {
 	case c.Action == "command" && len(c.Command) > 0:
 		d.Text = t.Name + " runs: " + strings.Join(c.Command, " ")
 	case c.Action == "trash":
-		d.Text = t.Name + " deletes it"
+		d.Text = t.Name + " " + removes(it.Level, "it")
 	}
 	switch {
 	case d.Text != "" && it.Level.Allowed():
@@ -263,4 +263,13 @@ func flutterCategory(id string, def item.Category) item.Category {
 		return item.Packages
 	}
 	return def
+}
+
+// removes says what the default mode does with a tool's folder: a safe one
+// is deleted, a review one goes to the Trash (act.ClassOf).
+func removes(l item.Level, what string) string {
+	if l == item.Safe {
+		return "deletes " + what
+	}
+	return "moves " + what + " to the Trash"
 }

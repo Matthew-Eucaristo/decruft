@@ -712,7 +712,7 @@ func (m *Model) confirmLines() []string {
 		})
 	}
 	if len(del) > 0 {
-		h := "  Delegated · each tool re-checks; safe items deleted, review items to the " + trash.Name
+		h := "  Delegated · each tool re-checks; safe deleted, review and retired worktrees to the " + trash.Name
 		if m.opts.Exec.Mode == act.Permanent {
 			h = "  Delegated · each tool re-checks, then deletes; retired worktrees still go to the " + trash.Name
 		}

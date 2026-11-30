@@ -326,7 +326,7 @@ func (r Receipt) Lines() []string {
 		row("·", "Would free (dry run)", dry, "nothing changed")
 	}
 	if deleted.Items > 0 {
-		row("✓", "Deleted", deleted, "folders their tools rebuild")
+		row("✓", "Deleted", deleted, "folders, not kept in the "+trash.Name)
 	}
 	if trashed.Items > 0 {
 		row("✓", "Moved to "+trash.Name, trashed, "costly to get back; Put Back restores")

@@ -40,7 +40,7 @@ decruft --no-family      # built-in modules only
 
 ```
 decruft · done in 2s
-  ✓ Deleted               608.2 MB    3 item(s)  folders their tools rebuild
+  ✓ Deleted               608.2 MB    3 item(s)  folders, not kept in the Trash
   ✓ Freed now               1.8 GB    7 item(s)  xcrun simctl delete unavailable · go clean -cache · go clean -modcache · 4 more
   ✓ Delegated               1.1 GB    7 item(s)  flutterkill ×2 · nodekill ×2 · rustkill ×3 (each tool's own rules)
     Free space  1.8 GB → 5.3 GB   +3.5 GB measured

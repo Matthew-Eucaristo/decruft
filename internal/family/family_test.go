@@ -309,3 +309,12 @@ func TestKnownIncludesRustkill(t *testing.T) {
 		t.Fatal("rustkill must be known, and come before nodekill so it owns Rust build directories both report")
 	}
 }
+
+func TestRemovesSaysWhereItGoes(t *testing.T) {
+	if got := removes(item.Safe, "it"); got != "deletes it" {
+		t.Fatal(got)
+	}
+	if got := removes(item.Review, "it"); got != "moves it to the Trash" {
+		t.Fatal(got)
+	}
+}
