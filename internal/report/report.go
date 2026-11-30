@@ -1,5 +1,5 @@
 // Package report prints a scan as a table or JSON, and a run as a receipt
-// that keeps "moved to the Trash", "freed now" and "delegated" apart.
+// that keeps "deleted", "moved to the Trash", "freed now" and "delegated" apart.
 package report
 
 import (
@@ -50,8 +50,11 @@ func What(it *item.Item) string {
 	switch it.Action.Kind {
 	case item.Command:
 		return "runs " + it.Action.Display()
-	case item.Trash:
-		return "moves the folder to the " + trash.Name
+	case item.Folder:
+		if it.Level != item.Safe {
+			return "moves the folder to the " + trash.Name
+		}
+		return "deletes the folder"
 	case item.Delegate:
 		return it.Delegate.Text
 	case item.Manual:
@@ -322,11 +325,11 @@ func (r Receipt) Lines() []string {
 	if dry.Items > 0 {
 		row("·", "Would free (dry run)", dry, "nothing changed")
 	}
-	if trashed.Items > 0 {
-		row("✓", "Moved to "+trash.Name, trashed, "freed when you empty the "+trash.Name+"; Put Back restores")
-	}
 	if deleted.Items > 0 {
-		row("✓", "Deleted", deleted, "permanently")
+		row("✓", "Deleted", deleted, "folders their tools rebuild")
+	}
+	if trashed.Items > 0 {
+		row("✓", "Moved to "+trash.Name, trashed, "costly to get back; Put Back restores")
 	}
 	if freed.Items > 0 {
 		what := freed.What

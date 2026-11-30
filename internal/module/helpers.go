@@ -51,7 +51,7 @@ func build(env *Env, s spec, evidence ...string) (item.Item, bool) {
 		it.Level = item.Safe
 	}
 	if len(s.argv) == 0 {
-		it.Action.Kind = item.Trash
+		it.Action.Kind = item.Folder
 	}
 	if s.path != "" {
 		m := env.Measure(s.path)

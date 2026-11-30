@@ -73,7 +73,7 @@ func (m *Model) render() string {
 // header: brand, mode, disk and scan progress, dropping the least
 // important parts when the terminal is narrow.
 func (m *Model) header() string {
-	mode := green.Render("● trash")
+	mode := green.Render("● clean")
 	switch m.opts.Exec.Mode {
 	case act.DryRun:
 		mode = yellow.Render("● dry run")
@@ -516,8 +516,11 @@ func (m *Model) actionTag(it *item.Item) string {
 	switch it.Action.Kind {
 	case item.Command:
 		return "via " + shortArgv(it.Action.Argv)
-	case item.Trash:
-		return "→ " + trash.Name
+	case item.Folder:
+		if m.opts.Exec.Mode.ToTrash(it) {
+			return "→ " + trash.Name
+		}
+		return "→ delete"
 	case item.Delegate:
 		return "→ " + it.Source
 	case item.Handoff:
@@ -556,7 +559,7 @@ func (m *Model) detailPane(it *item.Item) []string {
 	}
 	how := "Action: " + magenta.Render(m.tildeText(report.What(it)))
 	switch {
-	case it.Action.Kind == item.Trash && m.opts.Exec.Mode == act.Permanent:
+	case it.Action.Kind == item.Folder && m.opts.Exec.Mode == act.Permanent:
 		how = "Action: " + red.Render("delete permanently")
 	case it.Action.Kind == item.Command:
 		how += faint.Render("  (the tool's own cleanup; it deletes)")
@@ -657,15 +660,17 @@ func (m *Model) confirmHelp() string {
 // confirmLines lists exactly what will happen, split by how it frees space.
 func (m *Model) confirmLines() []string {
 	run, refuse := m.plan()
-	var tr, cmd, del []item.Item
-	var tb, cb, db int64
+	var gone, tr, cmd, del []item.Item
+	var gb, tb, cb, db int64
 	for _, it := range run {
-		switch it.Action.Kind {
-		case item.Trash:
+		switch {
+		case it.Action.Kind == item.Folder && m.opts.Exec.Mode.ToTrash(&it):
 			tr, tb = append(tr, it), tb+max(it.Size(), 0)
-		case item.Command:
+		case it.Action.Kind == item.Folder:
+			gone, gb = append(gone, it), gb+max(it.Size(), 0)
+		case it.Action.Kind == item.Command:
 			cmd, cb = append(cmd, it), cb+max(it.Size(), 0)
-		case item.Delegate:
+		case it.Action.Kind == item.Delegate:
 			del, db = append(del, it), db+max(it.Size(), 0)
 		}
 	}
@@ -688,12 +693,16 @@ func (m *Model) confirmLines() []string {
 			lines = append(lines, fmt.Sprintf("      %9s  %s", sizeText(&it), show(it)))
 		}
 	}
-	if len(tr) > 0 {
-		h, st := "  Move to the "+trash.Name+" · recoverable, frees space when you empty it", green
+	if len(gone) > 0 {
+		h, st := "  Delete · their tools rebuild them", yellow
 		if m.opts.Exec.Mode == act.Permanent {
 			h, st = "  Delete permanently · NOT recoverable", red
 		}
-		lines = append(lines, head(st, h, tb))
+		lines = append(lines, head(st, h, gb))
+		list(gone, func(it item.Item) string { return m.tilde(it.Path) })
+	}
+	if len(tr) > 0 {
+		lines = append(lines, head(green, "  Move to the "+trash.Name+" · costly to get back, Put Back restores", tb))
 		list(tr, func(it item.Item) string { return m.tilde(it.Path) })
 	}
 	if len(cmd) > 0 {
@@ -703,7 +712,11 @@ func (m *Model) confirmLines() []string {
 		})
 	}
 	if len(del) > 0 {
-		lines = append(lines, "", head(cyan, "  Delegated · each tool re-checks with its own rules", db))
+		h := "  Delegated · each tool re-checks; safe items deleted, review items to the " + trash.Name
+		if m.opts.Exec.Mode == act.Permanent {
+			h = "  Delegated · each tool re-checks, then deletes; retired worktrees still go to the " + trash.Name
+		}
+		lines = append(lines, "", head(cyan, h, db))
 		list(del, func(it item.Item) string { return it.Source + " · " + it.Name })
 	}
 	if len(refuse) > 0 {
@@ -763,7 +776,7 @@ func (m *Model) legendLines() []string {
 	para("    ", badge(item.Protected)+"  shown, never removed: no official command, needs sudo, or the owning app removes it")
 	para("    ", badge(item.Live)+"  in use right now (Xcode, a booted simulator, an agent session)")
 	out = append(out, "")
-	para("  ", "Folders move to the "+trash.Name+" and free space when you empty it. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune")+"), which deletes and frees space now. fell, rustkill, nodekill and flutterkill items are handed back to those tools, which check them again. Free space is measured, never assumed.")
+	para("  ", "Safe folders, which their tools rebuild (DerivedData, node_modules, target, build output), are deleted. Review folders, costly to get back, go to the "+trash.Name+" unless --permanent, and a retired worktree always does, with a rescue bundle of its unpushed work. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune")+"), which deletes and frees space now. fell, rustkill, nodekill and flutterkill items are handed back to those tools, which check them again. Free space is measured, never assumed.")
 	out = append(out, "")
 	para("  ", bold.Render("FREES")+" is what removal frees right away: on APFS, blocks shared with clones and snapshots are left out. "+cyan.Render("↺")+" marks caches that come back as you work.")
 	out = append(out, "")

@@ -54,7 +54,7 @@ type Kind string
 
 const (
 	Command  Kind = "command"  // the owning tool's official cleanup; deletes by its own design
-	Trash    Kind = "trash"    // a folder moved to the trash (deleted with --permanent)
+	Folder   Kind = "folder"   // a folder decruft deletes itself: it rebuilds (DerivedData)
 	Delegate Kind = "delegate" // handed to a family tool through its plan/apply contract
 	Handoff  Kind = "handoff"  // a family tool without a contract: open it to clean
 	Manual   Kind = "manual"   // needs sudo or an app's own UI: shown, never run
@@ -148,7 +148,7 @@ type Item struct {
 // Selectable reports whether decruft can act on the item itself.
 func (it *Item) Selectable() bool {
 	switch it.Action.Kind {
-	case Command, Trash, Delegate:
+	case Command, Folder, Delegate:
 		return it.Level.Allowed()
 	}
 	return false

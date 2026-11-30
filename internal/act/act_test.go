@@ -3,9 +3,11 @@ package act
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,7 +75,7 @@ func newMachine(t *testing.T) *machine {
 		cmd := item.Item{ID: "cmd", Source: "test", Kind: "cache", Name: "cache", Path: filepath.Join(home, "Library/Caches/a"),
 			Bytes: 1e9, Frees: 1e9, Level: item.Safe, Action: item.Action{Kind: item.Command, Argv: []string{"/bin/tool", "clean"}}}
 		dd := item.Item{ID: "dd", Source: "test", Kind: "derived", Name: "DerivedData", Path: filepath.Join(home, "Library/Developer/Xcode/DerivedData/App-x"),
-			Bytes: 1e9, Frees: 1e9, Level: item.Safe, Action: item.Action{Kind: item.Trash}}
+			Bytes: 1e9, Frees: 1e9, Level: item.Safe, Action: item.Action{Kind: item.Folder}}
 		sudo := item.Item{ID: "sudo", Source: "test", Kind: "apt", Name: "apt", Bytes: 1e9, Frees: 1e9, Level: item.Safe,
 			Action: item.Action{Kind: item.Command, Argv: []string{"sudo", "apt-get", "clean"}}}
 		prot := item.Item{ID: "prot", Source: "test", Kind: "archives", Name: "Archives", Path: filepath.Join(home, "Library/Caches/b"),
@@ -98,7 +100,7 @@ func (mc *machine) item(id string) item.Item {
 
 func TestCommandRunsAndIsMeasured(t *testing.T) {
 	mc := newMachine(t)
-	o := mc.executor(Trash).Do(context.Background(), Step{Items: []item.Item{mc.item("cmd")}})[0]
+	o := mc.executor(Default).Do(context.Background(), Step{Items: []item.Item{mc.item("cmd")}})[0]
 	if o.How != Freed || o.Freed != 1e9 || len(mc.ran) != 1 {
 		t.Fatalf("outcome %+v ran %v", o, mc.ran)
 	}
@@ -126,7 +128,7 @@ func TestTamperedItemIsRefused(t *testing.T) {
 	// A caller swaps the command of a safe item: the module's own copy wins.
 	it := mc.item("cmd")
 	it.Action.Argv = []string{"/bin/rm", "-rf", "/"}
-	o := mc.executor(Trash).Do(context.Background(), Step{Items: []item.Item{it}})[0]
+	o := mc.executor(Default).Do(context.Background(), Step{Items: []item.Item{it}})[0]
 	if o.How != Freed || len(mc.ran) != 1 || mc.ran[0][0] != "/bin/tool" {
 		t.Fatalf("%+v ran %v", o, mc.ran)
 	}
@@ -134,12 +136,12 @@ func TestTamperedItemIsRefused(t *testing.T) {
 
 func TestSudoAndProtectedAreRefused(t *testing.T) {
 	mc := newMachine(t)
-	ex := mc.executor(Trash)
+	ex := mc.executor(Default)
 	for _, id := range []string{"sudo", "prot"} {
 		it := mc.item(id)
 		it.Level = item.Safe // even if a caller tampers with the level
 		if id == "prot" {
-			it.Action = item.Action{Kind: item.Trash}
+			it.Action = item.Action{Kind: item.Folder}
 		}
 		o := ex.Do(context.Background(), Step{Items: []item.Item{it}})[0]
 		if o.How != Refused {
@@ -157,7 +159,7 @@ func TestSudoAndProtectedAreRefused(t *testing.T) {
 func TestChangedSinceScanIsRefused(t *testing.T) {
 	mc := newMachine(t)
 	it := mc.item("cmd")
-	ex := mc.executor(Trash)
+	ex := mc.executor(Default)
 	// The folder is replaced: same path, new identity in the fingerprint.
 	mc.items = func(home string) []item.Item {
 		x := it
@@ -206,18 +208,54 @@ func TestGuard(t *testing.T) {
 	}
 }
 
-func TestTrashAndPermanent(t *testing.T) {
-	mc := newMachine(t)
-	o := mc.executor(Trash).Do(context.Background(), Step{Items: []item.Item{mc.item("dd")}})[0]
-	if o.How != Trashed || len(mc.trashed) != 1 || mc.trashed[0] != mc.item("dd").Path {
-		t.Fatalf("%+v %v", o, mc.trashed)
+func TestSafeFolderIsDeletedReviewFolderIsTrashed(t *testing.T) {
+	dd := "Library/Developer/Xcode/DerivedData/App-x"
+	for _, c := range []struct {
+		mode   Mode
+		review bool
+		want   How
+	}{{Default, false, Deleted}, {Permanent, false, Deleted}, {Default, true, Trashed}, {Permanent, true, Deleted}} {
+		mc := newMachine(t)
+		items := mc.items
+		mc.items = func(home string) []item.Item {
+			out := items(home)
+			if c.review {
+				out[1].Level = item.Review
+				out[1].Seal()
+			}
+			return out
+		}
+		o := mc.executor(c.mode).Do(context.Background(), Step{Items: []item.Item{mc.item("dd")}})[0]
+		_, err := os.Stat(filepath.Join(mc.home, dd))
+		if o.How != c.want || (c.want == Deleted) != os.IsNotExist(err) || (c.want == Trashed) != (len(mc.trashed) == 1) {
+			t.Fatalf("%+v: %+v trashed %v", c, o, mc.trashed)
+		}
 	}
-	o = mc.executor(Permanent).Do(context.Background(), Step{Items: []item.Item{mc.item("dd")}})[0]
-	if o.How != Deleted {
-		t.Fatalf("%+v", o)
+}
+
+func TestFamilyBatchesSplitByWhatRemovalCosts(t *testing.T) {
+	mk := func(tool, id, action string, l item.Level) item.Item {
+		return item.Item{ID: tool + ":" + id, Source: tool, Level: l, Action: item.Action{Kind: item.Delegate},
+			Delegate: &item.Delegation{Tool: tool, ID: id, Action: action}}
 	}
-	if _, err := os.Stat(filepath.Join(mc.home, "Library/Developer/Xcode/DerivedData/App-x")); !os.IsNotExist(err) {
-		t.Fatal("folder still there")
+	steps := Plan([]item.Item{mk("fell", "a", "retire", item.Safe), mk("fell", "b", "strip", item.Review), mk("nodekill", "c", "", item.Safe),
+		mk("fell", "d", "retire", item.Review), mk("fell", "e", "strip", item.Safe), mk("nodekill", "f", "", item.Review)})
+	got := ""
+	for _, s := range steps {
+		got += fmt.Sprintf("%s:%d:%d ", s.Tool, s.Class, len(s.Items))
+	}
+	if got != "fell:0:1 fell:1:1 fell:2:2 nodekill:0:1 nodekill:1:1 " {
+		t.Fatal(got)
+	}
+	for _, c := range []struct {
+		mode  Mode
+		class Class
+		want  family.Mode
+	}{{Default, Rebuilds, family.Permanent}, {Default, Costly, family.Trash}, {Default, Retired, family.Trash},
+		{Permanent, Costly, family.Permanent}, {Permanent, Retired, family.Trash}, {DryRun, Retired, family.DryRun}} {
+		if m := c.mode.family(c.class); m != c.want {
+			t.Errorf("%+v: %v", c, m)
+		}
 	}
 }
 
@@ -225,7 +263,7 @@ func TestCancelledContextActsOnNothing(t *testing.T) {
 	mc := newMachine(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if o := mc.executor(Trash).Do(ctx, Step{Items: []item.Item{mc.item("cmd")}})[0]; o.How != Refused {
+	if o := mc.executor(Default).Do(ctx, Step{Items: []item.Item{mc.item("cmd")}})[0]; o.How != Refused {
 		t.Fatalf("%+v", o)
 	}
 	if len(mc.ran) != 0 {
@@ -285,19 +323,25 @@ func TestDelegateWithoutContractIsRefused(t *testing.T) {
 }
 
 func TestDelegatedTrashIsMarked(t *testing.T) {
-	fam := &family.Family{Home: "/h", Run: func(context.Context, []byte, ...string) ([]byte, int, error) {
+	var args []string
+	fam := &family.Family{Home: "/h", Run: func(_ context.Context, _ []byte, argv ...string) ([]byte, int, error) {
+		args = argv
 		return []byte(`{"schema_version":1,"results":[{"id":"t","status":"done","action":"trash","estimated_bytes":5},{"id":"c","status":"done","action":"command","estimated_bytes":7}]}`), 0, nil
 	}}
 	mk := func(id string) item.Item {
 		return item.Item{ID: "nodekill:" + id, Source: "nodekill", Level: item.Safe, Action: item.Action{Kind: item.Delegate},
 			Delegate: &item.Delegation{Tool: "nodekill", ID: id}}
 	}
-	for _, mode := range []Mode{Trash, Permanent} {
-		ex := &Executor{Mode: mode, Home: "/h", Family: fam, Free: func(string) int64 { return 0 },
+	for _, c := range []struct {
+		mode  Mode
+		class Class
+	}{{Default, Costly}, {Default, Rebuilds}, {Permanent, Costly}, {Permanent, Retired}} {
+		ex := &Executor{Mode: c.mode, Home: "/h", Family: fam, Free: func(string) int64 { return 0 },
 			Tools: map[string]family.Tool{"nodekill": {Name: "nodekill", Path: "/bin/nodekill", Contract: true}}}
-		outs := ex.Do(context.Background(), Step{Tool: "nodekill", Items: []item.Item{mk("t"), mk("c")}})
-		if outs[0].InTrash != (mode == Trash) || outs[1].InTrash {
-			t.Fatalf("mode %d: %+v", mode, outs)
+		outs := ex.Do(context.Background(), Step{Tool: "nodekill", Items: []item.Item{mk("t"), mk("c")}, Class: c.class})
+		inTrash := c.mode.toTrash(c.class)
+		if outs[0].InTrash != inTrash || outs[1].InTrash || slices.Contains(args, "--permanent") == inTrash {
+			t.Fatalf("%+v: %+v %v", c, outs, args)
 		}
 	}
 }
@@ -330,7 +374,7 @@ func TestCeilingThatFreesLittleIsNotClaimed(t *testing.T) {
 			out[0].UpTo = upTo
 			return out
 		}
-		ex := mc.executor(Trash)
+		ex := mc.executor(Default)
 		ex.Run = func(context.Context, []string, []string) error { return nil }
 		o := ex.Do(context.Background(), Step{Items: []item.Item{mc.item("cmd")}})[0]
 		if o.How != Freed || o.Claimed == upTo || o.UpTo != upTo || o.Counted() != map[bool]int64{false: 1e9, true: 0}[upTo] {

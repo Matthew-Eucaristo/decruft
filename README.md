@@ -40,10 +40,10 @@ decruft --no-family      # built-in modules only
 
 ```
 decruft · done in 2s
-  ✓ Moved to Trash        608.2 MB    3 item(s)  freed when you empty the Trash; Put Back restores
+  ✓ Deleted               608.2 MB    3 item(s)  folders their tools rebuild
   ✓ Freed now               1.8 GB    7 item(s)  xcrun simctl delete unavailable · go clean -cache · go clean -modcache · 4 more
   ✓ Delegated               1.1 GB    7 item(s)  flutterkill ×2 · nodekill ×2 · rustkill ×3 (each tool's own rules)
-    Free space  1.8 GB → 3.6 GB   +1.8 GB measured · about 608.2 MB more when you empty the Trash
+    Free space  1.8 GB → 5.3 GB   +3.5 GB measured
     ↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.
 ```
 
@@ -56,7 +56,7 @@ Built-in modules use the one official command each area has. decruft shows that 
 | Area | Items | How it is removed | Level |
 |---|---|---|---|
 | Go | build cache, module cache, golangci-lint cache | `go clean -cache`, `go clean -modcache`, `golangci-lint cache clean` | safe, regrows |
-| Xcode | DerivedData per project, DeviceSupport per OS version | folder to the Trash, only while Xcode is not running | safe · review |
+| Xcode | DerivedData per project, DeviceSupport per OS version | folder deleted (safe DerivedData) or moved to the Trash (review DeviceSupport), only while Xcode is not running | safe · review |
 | Xcode | Archives | shown only: delete them in Xcode › Organizer (they hold the dSYMs for crash reports) | protected |
 | Simulators | unavailable devices · devices · runtimes | `xcrun simctl delete unavailable` · `xcrun simctl delete <udid>` · `xcrun simctl runtime delete <id>` | safe · review · review (live while booted) |
 | Homebrew | unused dependencies · old versions, downloads, logs | `brew autoremove`, then `brew cleanup --prune=all` (sized with their own `-n`). Autoremove is offered only when every formula it would take is a library: if one provides a command your PATH runs (bun pulled in as a dependency, say), decruft names it and leaves autoremove to you | review (protected when it would take a command you run) · safe |
@@ -74,7 +74,7 @@ Family tools, run in parallel through their JSON contract ([fell's contract](htt
 | Tool | Area | How decruft hands items back |
 |---|---|---|
 | `fell` | git and agent worktrees | `fell apply --plan -` with `retire` (or `strip` when only that is allowed) |
-| `rustkill` | Cargo `target` and shared build folders, Cargo's registry and git caches, sccache, `cargo install` binaries, rustup toolchains, components and targets | `rustkill apply --plan -` (folders to the Trash; `rustup`/`cargo uninstall` for the rest) |
+| `rustkill` | Cargo `target` and shared build folders, Cargo's registry and git caches, sccache, `cargo install` binaries, rustup toolchains, components and targets | `rustkill apply --plan -` (folders deleted when safe, to the Trash when review; `rustup`/`cargo uninstall` for the rest) |
 | `nodekill` | `node_modules`, framework caches, package-manager caches, Node versions | `nodekill apply --plan -` |
 | `flutterkill` | Flutter/Dart build outputs, pub/Gradle/FVM/Android Studio caches | `flutterkill apply --plan -` (0.3+); with 0.2, items are shown and `o` opens flutterkill to clean |
 
@@ -92,12 +92,12 @@ Settings' Storage screen lumps developer data into "Developer" and "System Data"
 
 ## Safety model
 
-- **The official way only.** Caches are removed by their own tool's command, folders without one go to the Trash, and family items go back to their own tool, which re-checks them with its own rules. Commands that need `sudo`, and apps that manage their own data (Xcode Archives, Gradle), are shown with the way to remove them, never acted on.
+- **The official way only.** Caches are removed by their own tool's command, folders without one (DerivedData) are removed by decruft itself, and family items go back to their own tool, which re-checks them with its own rules. Commands that need `sudo`, and apps that manage their own data (Xcode Archives, Gradle), are shown with the way to remove them, never acted on.
 - **Pinned to what you saw.** Every item carries a fingerprint of its state (path, folder identity, level, command). Before acting, decruft re-reads the item and refuses it if anything changed. It acts on the fresh copy only.
 - **Live means hands off.** DerivedData while Xcode runs, a booted simulator or its runtime, the SDK while Android Studio runs, uv's cache while a uv process holds it: all shown as live and never selectable.
-- **Trash by default.** `--permanent` deletes folders instead. Official commands delete by their own design, so the confirm sheet and the receipt keep them apart.
+- **Delete what rebuilds, keep what is costly.** Safe items, which their tools make again (caches, build output, `node_modules` from a lockfile, `target`, DerivedData), are deleted. Review items (local changes, no lockfile, a project changed this week, a slow download) go to the Trash, where Put Back restores them; `--permanent` deletes those too. A retired worktree always goes to the Trash with fell's rescue bundle of its unpushed commits and changes. The confirm sheet and the receipt keep deleted, trashed, freed-by-command and delegated apart.
 - **Fail closed.** An unknown safety level, an unreadable tool output or a family tool with another contract version means the item is protected or the source is skipped, with a warning.
-- **Read-only modes.** `--list`, `--json` and `--dry-run` never change anything. Folder moves are refused outside the home folder, within two levels of it, and through symlinks.
+- **Read-only modes.** `--list`, `--json` and `--dry-run` never change anything. Folder removals are refused outside the home folder, within two levels of it, and through symlinks.
 - **No residue.** decruft writes no config, cache or state.
 
 ## Uninstall

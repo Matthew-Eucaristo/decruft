@@ -250,7 +250,7 @@ func TestRustkillContractDelegates(t *testing.T) {
 	}
 	if target.Name != "shop-api · target" || target.Path != filepath.Join("/home/u", "dev", "shop-api", "target") ||
 		target.Bytes != 3000 || target.Frees != 3000 || target.Level != item.Safe || target.Action.Kind != item.Delegate ||
-		!target.Selectable() || target.Delegate.Text != "rustkill moves it to the Trash" {
+		!target.Selectable() || target.Delegate.Text != "rustkill deletes it" {
 		t.Fatalf("target: %+v %+v", target, target.Delegate)
 	}
 	if old.Level != item.Review || !old.Selectable() || old.Action.Kind != item.Delegate || old.Note == "" ||

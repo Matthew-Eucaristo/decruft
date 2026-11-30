@@ -21,8 +21,8 @@ func TestSelectable(t *testing.T) {
 		k    Kind
 		want bool
 	}{
-		{Safe, Command, true}, {Review, Trash, true}, {Review, Delegate, true},
-		{Protected, Command, false}, {Live, Trash, false},
+		{Safe, Command, true}, {Review, Folder, true}, {Review, Delegate, true},
+		{Protected, Command, false}, {Live, Folder, false},
 		{Safe, Manual, false}, {Safe, Handoff, false}, {Safe, None, false},
 	}
 	for _, c := range cases {
@@ -114,7 +114,7 @@ func TestCategoryColoursAreDistinct(t *testing.T) {
 
 func TestAutoSkipsWhatFreesNothing(t *testing.T) {
 	mk := func(l Level, frees int64) Item {
-		return Item{Level: l, Bytes: 1e9, Frees: frees, Action: Action{Kind: Trash}}
+		return Item{Level: l, Bytes: 1e9, Frees: frees, Action: Action{Kind: Folder}}
 	}
 	for _, c := range []struct {
 		it   Item
