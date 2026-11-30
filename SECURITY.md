@@ -1,6 +1,6 @@
 # Security policy
 
-decruft runs cleanup commands, moves folders to the Trash and hands removals to other tools, so any of these is a security issue:
+decruft runs cleanup commands, deletes folders or moves them to the Trash, and hands removals to other tools, so any of these is a security issue:
 
 - it removes, moves or changes something outside the rules in the README's [safety model](README.md#safety-model), or follows a symlink out of an item;
 - it runs a command that is not the owning tool's documented cleanup, runs `sudo`, or runs anything through a shell;

@@ -1,7 +1,7 @@
 // Package act carries out a plan, one step at a time: each built-in item is
 // re-read and must match what the user saw, then its official command runs
-// or its folder moves to the trash; family items go back to their tool as
-// one plan. Free space is measured before and after every step.
+// or its folder is removed; family items go back to their tool as one plan
+// per class. Free space is measured before and after every step.
 package act
 
 import (
@@ -27,19 +27,51 @@ import (
 type Mode int
 
 const (
-	Trash Mode = iota
+	Default Mode = iota
 	DryRun
 	Permanent
 )
 
-func (m Mode) family() family.Mode {
-	switch m {
-	case DryRun:
-		return family.DryRun
-	case Permanent:
-		return family.Permanent
+// Class is what removing an item costs, which decides whether its folder
+// is deleted or kept in the Trash.
+type Class int
+
+const (
+	// Rebuilds: a safe item its tool makes again (caches, build output,
+	// dependencies from a lockfile). Deleted.
+	Rebuilds Class = iota
+	// Costly: a review item (local changes, no lockfile, a project changed
+	// this week, a slow download). The Trash, unless --permanent.
+	Costly
+	// Retired: a worktree fell retires. Always the Trash, with fell's rescue
+	// bundle: fell never deletes one permanently.
+	Retired
+)
+
+// ClassOf sorts an item by its level and its tool's action.
+func ClassOf(it *item.Item) Class {
+	switch {
+	case it.Delegate != nil && it.Delegate.Action == "retire":
+		return Retired
+	case it.Level != item.Safe:
+		return Costly
 	}
-	return family.Trash
+	return Rebuilds
+}
+
+// ToTrash reports whether the item's folder goes to the Trash in this mode.
+func (m Mode) ToTrash(it *item.Item) bool { return m.toTrash(ClassOf(it)) }
+
+func (m Mode) toTrash(c Class) bool { return c == Retired || (c == Costly && m == Default) }
+
+func (m Mode) family(c Class) family.Mode {
+	switch {
+	case m == DryRun:
+		return family.DryRun
+	case m.toTrash(c):
+		return family.Trash
+	}
+	return family.Permanent
 }
 
 // How is what happened to an item.
@@ -47,7 +79,7 @@ type How string
 
 const (
 	Trashed   How = "trashed"   // moved to the trash: freed when it is emptied
-	Deleted   How = "deleted"   // folder deleted (--permanent)
+	Deleted   How = "deleted"   // folder deleted
 	Freed     How = "freed"     // an official command removed it
 	Delegated How = "delegated" // its family tool removed it
 	Dry       How = "dry_run"
@@ -93,6 +125,7 @@ func (o Outcome) Counted() int64 {
 type Step struct {
 	Tool  string // family tool name, empty for built-in
 	Items []item.Item
+	Class Class // a family batch holds one class
 }
 
 // Executor runs steps.
@@ -133,7 +166,17 @@ func Plan(items []item.Item) []Step {
 		steps = append(steps, Step{Items: []item.Item{it}})
 	}
 	for _, t := range tools {
-		steps = append(steps, Step{Tool: t, Items: byTool[t]})
+		for _, c := range []Class{Rebuilds, Costly, Retired} {
+			var batch []item.Item
+			for _, it := range byTool[t] {
+				if ClassOf(&it) == c {
+					batch = append(batch, it)
+				}
+			}
+			if len(batch) > 0 {
+				steps = append(steps, Step{Tool: t, Items: batch, Class: c})
+			}
+		}
 	}
 	return steps
 }
@@ -168,7 +211,7 @@ func refuse(it item.Item, why string) Outcome {
 
 // allowed says why decruft must not act on an item, or "".
 func allowed(it item.Item) string {
-	if !it.Selectable() || (it.Action.Kind != item.Command && it.Action.Kind != item.Trash) {
+	if !it.Selectable() || (it.Action.Kind != item.Command && it.Action.Kind != item.Folder) {
 		return "decruft does not act on this item (" + string(it.Level) + ", " + string(it.Action.Kind) + ")"
 	}
 	if it.Action.Kind == item.Command && (len(it.Action.Argv) == 0 || filepath.Base(it.Action.Argv[0]) == "sudo") {
@@ -232,7 +275,7 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 	// Act on what the module says now; keep the size the user saw.
 	fresh.Bytes, fresh.Frees = it.Bytes, it.Frees
 	it = fresh
-	if it.Action.Kind == item.Trash {
+	if it.Action.Kind == item.Folder {
 		if err := e.guard(it.Path); err != nil {
 			return refuse(it, err.Error())
 		}
@@ -248,16 +291,16 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 		if err := e.Run(ctx, it.Action.Env, it.Action.Argv); err != nil {
 			o.How, o.Error = Failed, err.Error()
 		}
-	case item.Trash:
-		o = outcome(it, Trashed)
+	case item.Folder:
+		o = outcome(it, Deleted)
 		var err error
-		if e.Mode == Permanent {
-			o.How = Deleted
+		switch {
+		case !e.Mode.ToTrash(&it):
 			err = os.RemoveAll(it.Path)
-		} else if e.MoveToTrash != nil {
-			err = e.MoveToTrash(it.Path)
-		} else {
-			err = trash.Move(it.Path)
+		case e.MoveToTrash != nil:
+			o.How, err = Trashed, e.MoveToTrash(it.Path)
+		default:
+			o.How, err = Trashed, trash.Move(it.Path)
 		}
 		if err != nil {
 			o.How, o.Error = Failed, err.Error()
@@ -272,7 +315,7 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 	return o
 }
 
-// guard refuses folder moves outside the home folder, of the home folder or
+// guard refuses folder removals outside the home folder, of the home folder or
 // a top-level folder in it, and of symlinks.
 func (e *Executor) guard(path string) error {
 	if path == "" || !filepath.IsAbs(path) {
@@ -283,7 +326,7 @@ func (e *Executor) guard(path string) error {
 	}
 	rel, err := filepath.Rel(e.Home, path)
 	if err != nil || len(strings.Split(rel, string(filepath.Separator))) < 3 {
-		return errors.New("too close to the home folder to move")
+		return errors.New("too close to the home folder to remove")
 	}
 	fi, err := os.Lstat(path)
 	switch {
@@ -313,7 +356,8 @@ func (e *Executor) delegate(ctx context.Context, s Step) []Outcome {
 		return outs
 	}
 	before := e.Free(e.Home)
-	results, err := e.Family.Apply(ctx, t, s.Items, e.Mode.family())
+	mode := e.Mode.family(s.Class)
+	results, err := e.Family.Apply(ctx, t, s.Items, mode)
 	after := e.Free(e.Home)
 	byID := map[string]family.Result{}
 	for _, r := range results {
@@ -332,7 +376,7 @@ func (e *Executor) delegate(ctx context.Context, s Step) []Outcome {
 			if r.Estimated > 0 {
 				o.Estimate = r.Estimated
 			}
-			o.InTrash = e.Mode == Trash && trashActions[r.Action]
+			o.InTrash = mode == family.Trash && trashActions[r.Action]
 			doneEst += o.Estimate
 		case r.Status == "dry_run":
 			o.How = Dry

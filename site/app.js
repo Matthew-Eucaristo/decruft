@@ -79,23 +79,24 @@
   const MB = 1e6, GB = 1e9;
   const DISK = 6.2 * GB;
   const FREE0 = 1.8 * GB;
-  const T = (tool, via = "trash") => ({ kind: "family", tool, via, how: "→ " + tool });
+  const T = (tool, via = "delete") => ({ kind: "family", tool, via, how: "→ " + tool });
   const C = (cmd) => ({ kind: "cmd", how: "via " + cmd, cmd });
-  const TRASH = { kind: "trash", how: "→ Trash" };
+  const FOLDER = { kind: "folder", how: "→ delete" };
+  const toTrash = (i) => i.via === "trash" || (i.kind !== "cmd" && i.via !== "command" && i.level !== "safe");
 
   const CATS = [
     { name: "Xcode & Simulators", color: "#6E7CF5", note: "↺ regrows", items: [
       { name: "iOS 26.4 simulator runtime", size: 1249.0 * MB, level: "review", ...C("xcrun simctl runtime delete A1B2C3D4-0000-4000-8000-000000000264"),
         path: "/Library/Developer/CoreSimulator/Volumes/iOS_23E244", what: "A simulator runtime. Several GB each, hidden inside “System Data”.", back: "Xcode › Settings › Components downloads it again", why: "you may still test on this iOS version" },
-      { name: "DerivedData · ShopApp", size: 370.1 * MB, level: "safe", ...TRASH,
+      { name: "DerivedData · ShopApp", size: 370.1 * MB, level: "safe", ...FOLDER,
         path: "~/Library/Developer/Xcode/DerivedData/ShopApp-bqzdlxkfmcvnwhatyrpeoiusgjxa", what: "Build products, indexes and logs for one project. Xcode rebuilds them.", back: "the next build in Xcode (slower once, re-indexes)", why: "a cache Xcode recreates" },
       { name: "Unavailable simulators (1)", size: 230.7 * MB, level: "safe", ...C("xcrun simctl delete unavailable"),
         path: "~/Library/Developer/CoreSimulator/Devices", what: "Simulators whose runtime is gone. They can never boot again.", back: "never needed", why: "unusable by definition" },
-      { name: "iOS DeviceSupport · iPhone15,2 17.5 (21F79)", size: 188.7 * MB, level: "review", ...TRASH,
+      { name: "iOS DeviceSupport · iPhone15,2 17.5 (21F79)", size: 188.7 * MB, level: "review", ...FOLDER, how: "→ Trash",
         path: "~/Library/Developer/Xcode/iOS DeviceSupport/iPhone15,2 17.5 (21F79)", what: "Symbols copied from a device to debug on it.", back: "copied again when that device connects", why: "the copy takes a while on the next connect" },
-      { name: "DerivedData · WeatherKit", size: 157.3 * MB, level: "safe", ...TRASH,
+      { name: "DerivedData · WeatherKit", size: 157.3 * MB, level: "safe", ...FOLDER,
         path: "~/Library/Developer/Xcode/DerivedData/WeatherKit-cfhqzmrxpltkwnsdyjgaobveiu", what: "Build products, indexes and logs for one project. Xcode rebuilds them.", back: "the next build in Xcode", why: "a cache Xcode recreates" },
-      { name: "DerivedData · Module cache", size: 94.4 * MB, level: "safe", ...TRASH,
+      { name: "DerivedData · Module cache", size: 94.4 * MB, level: "safe", ...FOLDER,
         path: "~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex", what: "Precompiled module cache shared by projects.", back: "the next build", why: "a cache Xcode recreates" },
       { name: "Simulator · iPhone 17 (iOS 26.4)", size: 73.4 * MB, level: "review", ...C("xcrun simctl delete 9B2C4D6E-2222-4F70-8A1B-2C3D4E5F6A7B"),
         path: "~/Library/Developer/CoreSimulator/Devices/9B2C4D6E-…", what: "One simulator device with its installed apps and data.", back: "create it again in Xcode › Devices", why: "its apps and data go with it" },
@@ -132,7 +133,7 @@
       { name: "shop_mobile · .dart_tool", size: 98.1 * MB, level: "safe", ...T("flutterkill"), path: "~/dev/shop_mobile/.dart_tool", what: "Dart tool state and build cache.", back: "flutter pub get", why: "flutterkill's rules" },
     ] },
     { name: "Git worktrees", color: "#C9A27A", note: "via fell", items: [
-      { name: "shop-web · agent/checkout-flow", size: 157.3 * MB, level: "review", ...T("fell"), path: "~/dev/.worktrees/shop-web/checkout-flow", what: "An AI-agent worktree, merged two weeks ago.", back: "git worktree add, from the branch", why: "fell's rules: clean, merged, but yours to confirm" },
+      { name: "shop-web · agent/checkout-flow", size: 157.3 * MB, level: "review", ...T("fell", "trash"), path: "~/dev/.worktrees/shop-web/checkout-flow", what: "An AI-agent worktree, merged two weeks ago.", back: "git worktree add, from the branch", why: "fell's rules: clean, merged, but yours to confirm" },
     ] },
   ];
   CATS.forEach((c) => c.items.forEach((it) => { it.cat = c; it.size0 = it.size; }));
@@ -226,7 +227,7 @@
     bar += "</div>";
     const legend = segs.map((c) => `<span>${sw(c.color)}${sp("b", c.name)} ${sp("f", fmt(catSize(c)))}</span>`).join("") +
       `<span>${sw("#2a2a2a")}${sp("f", "free " + fmt(st.free))}</span>`;
-    return `<span class="ln"><span class="brandb">decruft</span> ${sp("g", "● trash")} ${sp("f", "·")}  ${sp("b", fmt(st.free))} ${sp("f", "free of " + fmt(DISK) + "  ·  demo")}</span>` +
+    return `<span class="ln"><span class="brandb">decruft</span> ${sp("g", "● clean")} ${sp("f", "·")}  ${sp("b", fmt(st.free))} ${sp("f", "free of " + fmt(DISK) + "  ·  demo")}</span>` +
       bar + `<div class="legend">${legend}</div>`;
   };
 
@@ -328,7 +329,7 @@
       out += `<span class="row ln${on ? " on" : ""}" data-item="${i}">${ln}</span>`;
     });
     const it = items[st.icur];
-    const action = it.kind === "trash" ? "moves the folder to the Trash" : it.kind === "cmd" ? "runs " + it.cmd : it.kind === "family" ? "hands it back to " + it.tool : "none: " + it.how;
+    const action = it.kind === "folder" ? (toTrash(it) ? "moves the folder to the Trash" : "deletes the folder") : it.kind === "cmd" ? "runs " + it.cmd : it.kind === "family" ? "hands it back to " + it.tool : "none: " + it.how;
     const pane = `<span class="ln">${sp("f", "─".repeat(cols))}</span>` +
       `<span class="ln">${sp("b", trunc(it.name, cols))}  ${sp("f", trunc(it.path + "  " + fmt(it.size0) + " on disk", Math.max(0, cols - it.name.length - 2)))}</span>` +
       `<span class="ln">${esc(trunc(it.what, cols))}</span>` +
@@ -398,7 +399,7 @@
 
   const plan = () => {
     const sel = selected();
-    const groups = { trash: sel.filter((i) => i.kind === "trash"), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };
+    const groups = { folder: sel.filter((i) => i.kind === "folder" && !toTrash(i)), trash: sel.filter((i) => i.kind === "folder" && toTrash(i)), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };
     let out = `<span class="ln">${sp("m b", "Clean " + sel.length + " item(s)")}  ${sp("f", "·")}  ${sp("b", "frees " + fmt(sum(sel, (i) => i.size)))}</span>` + lines(1);
     const block = (title, cls, arr, how) => {
       if (!arr.length) return;
@@ -406,9 +407,10 @@
       arr.slice(0, 4).forEach((i) => { out += `<span class="ln">   ${sw(i.cat.color)}${esc(pad(i.name, 40))} ${sp("f", trunc(i.kind === "cmd" ? i.cmd : i.how, cols - 48))}</span>`; });
       if (arr.length > 4) out += `<span class="ln f">   … ${arr.length - 4} more</span>`;
     };
-    block("Move to the Trash", "g", groups.trash, "Put Back restores");
+    block("Delete", "y", groups.folder, "their tools rebuild them");
+    block("Move to the Trash", "g", groups.trash, "costly to get back; Put Back restores");
     block("Run official commands", "y", groups.cmd, "they delete by their own design");
-    block("Hand back to family tools", "c", groups.family, "each re-checks with its own rules");
+    block("Hand back to family tools", "c", groups.family, "each re-checks; safe deleted, review to the Trash");
     out += lines(1) + `<span class="ln f">${esc(trunc("Every item is re-read and fingerprint-checked right before it is touched.", cols))}</span>`;
     return { body: out, foot: `<span class="ln">${sp("b", "y")} ${sp("f", "run")}   ${sp("b", "esc")} ${sp("f", "cancel")}</span>` };
   };
@@ -435,11 +437,12 @@
     const line = (label, arr, desc) => arr.length ? `<span class="ln">${sp("g", "✓ " + pad(label, 18))}${padL(fmt(sum(arr, (i) => i.size0)), 10)}  ${padL(String(arr.length), 4)} item(s)  ${sp("g", trunc(desc, Math.max(0, cols - 48)))}</span>` : "";
     const cmds = [...new Set(r.cmd.map((i) => i.cmd.split(" ").slice(0, i.cmd.startsWith("xcrun simctl delete 9") ? 3 : 4).join(" ").replace(/ [0-9A-F]{8}-.*$/, "")))];
     const fam = Object.entries(r.family.reduce((m, i) => (m[i.tool] = (m[i.tool] || 0) + 1, m), {})).map(([t, n]) => t + " ×" + n).join(" · ");
-    out += line("Moved to Trash", r.trash, "freed when you empty the Trash; Put Back restores");
+    out += line("Deleted", r.folder.filter((i) => !toTrash(i)), "folders their tools rebuild");
+    out += line("Moved to Trash", r.folder.filter(toTrash), "costly to get back; Put Back restores");
     out += line("Freed now", r.cmd, cmds.slice(0, 3).join(" · ") + (cmds.length > 3 ? " · " + (cmds.length - 3) + " more" : ""));
-    const famTrash = sum(r.family.filter((i) => i.via === "trash"), (i) => i.size0);
+    const famTrash = sum(r.family.filter(toTrash), (i) => i.size0);
     out += line("Delegated", r.family, fam + " (each tool's own rules)" + (famTrash ? "; " + fmt(famTrash) + " of it went to the Trash" : ""));
-    const trashMore = sum(r.trash, (i) => i.size0) + famTrash;
+    const trashMore = sum(r.folder.filter(toTrash), (i) => i.size0) + famTrash;
     out += `<span class="ln">  ${sp("b", trunc("Free space  " + fmt(FREE0) + " → " + fmt(st.free) + "   +" + fmt(st.free - FREE0) + " measured" + (trashMore ? " · about " + fmt(trashMore) + " more when you empty the Trash" : ""), cols - 2))}</span>`;
     out += `<span class="ln f">  ${esc(trunc("↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.", cols - 2))}</span>`;
     return { body: out, foot: `<span class="ln f">any key returns to the overview  ·  R reset the demo</span>` };
@@ -504,7 +507,7 @@
     st.view = "running";
     st.steps = [];
     const groups = [
-      ...sel.filter((i) => i.kind === "trash").map((i) => ({ label: "Trash · " + i.name, how: "→ Trash", items: [i] })),
+      ...sel.filter((i) => i.kind === "folder").map((i) => ({ label: (toTrash(i) ? "Trash · " : "Delete · ") + i.name, how: toTrash(i) ? "→ Trash" : "→ delete", items: [i] })),
       ...[...new Set(sel.filter((i) => i.kind === "cmd").map((i) => i.cmd))].map((cmd) => ({ label: cmd, how: "", items: sel.filter((i) => i.cmd === cmd) })),
       ...[...new Set(sel.filter((i) => i.kind === "family").map((i) => i.tool))].map((t) => ({ label: t + " apply --plan -", how: "{id, fingerprint} × " + sel.filter((i) => i.tool === t).length, items: sel.filter((i) => i.tool === t) })),
     ];
@@ -519,10 +522,10 @@
     const spinLoop = () => { if (st.view === "running") { render(); setTimeout(spinLoop, 90); } };
     const finish = () => {
       sel.forEach((i) => { i.done = true; i.sel = false; i.size = 0; });
-      const freedNow = sum(sel.filter((i) => i.kind === "cmd" || i.via === "command"), (i) => i.size0);
+      const freedNow = sum(sel.filter((i) => !toTrash(i)), (i) => i.size0);
       st.free += freedNow;
       st.cleaned = true;
-      st.receipt = { secs: Math.max(1, Math.round((performance.now() - t0) / 1000)), trash: sel.filter((i) => i.kind === "trash"), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };
+      st.receipt = { secs: Math.max(1, Math.round((performance.now() - t0) / 1000)), folder: sel.filter((i) => i.kind === "folder"), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };
       st.view = "receipt";
       render();
       spring("after", st.free / DISK);

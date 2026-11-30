@@ -38,10 +38,11 @@ Usage:
   decruft [flags] [root...]     roots are passed to fell, rustkill, nodekill and
                                 flutterkill (default: their own, ~/dev)
 
-Interactive by default. Folders go to the Trash unless --permanent; caches are
-removed by their own tool's official command; family items are handed back to
-fell, rustkill, nodekill or flutterkill. --list, --json and --dry-run never
-change anything.
+Interactive by default. Safe folders, which their tools rebuild, are deleted;
+review folders go to the Trash unless --permanent, and a retired worktree
+always does, with fell's rescue bundle. Caches are removed by their own tool's
+official command; family items are handed back to fell, rustkill, nodekill or
+flutterkill. --list, --json and --dry-run never change anything.
 
 Flags:
 `
@@ -106,7 +107,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 	flags.SetOutput(stderr)
 	var (
 		dryRun    = flags.Bool("dry-run", false, "never change anything; show what would be freed")
-		permanent = flags.Bool("permanent", false, "delete folders permanently instead of moving them to the Trash")
+		permanent = flags.Bool("permanent", false, "also delete review folders instead of moving them to the Trash (retired worktrees still go there)")
 		jsonOut   = flags.Bool("json", false, "print the scan as JSON and exit (never changes anything)")
 		list      = flags.Bool("list", false, "print the scan as a table and exit (default when not a terminal)")
 		yes       = flags.Bool("yes", false, "non-interactive: clean every safe item (review items are never included)")
@@ -145,7 +146,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 
 	d.env.Roots = roots // read-only project lookups in modules (which NDK a project uses)
 	scanner := &inventory.Scanner{Env: d.env, Family: d.fam, Modules: d.modset, Roots: roots, NoFamily: *noFamily}
-	mode := act.Trash
+	mode := act.Default
 	switch {
 	case *dryRun:
 		mode = act.DryRun

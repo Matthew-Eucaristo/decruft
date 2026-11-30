@@ -141,7 +141,7 @@ func (f *Family) convert(t Tool, c contractItem) item.Item {
 		case allowed["retire"]:
 			d.Action, d.Text = "retire", "fell retire: saves a rescue bundle, moves the checkout to the Trash, then prunes git's record"
 		case allowed["strip"] && c.Strippable != nil && c.Strippable.Allocated > 0:
-			d.Action, d.Text = "strip", "fell strip: moves the rebuildable artifacts to the Trash; the worktree stays"
+			d.Action, d.Text = "strip", "fell strip: deletes the rebuildable artifacts; the worktree stays"
 			it.Bytes, it.Frees = c.Strippable.Allocated, c.Strippable.exclusive()
 		}
 		if it.Explain == "" {
@@ -150,7 +150,7 @@ func (f *Family) convert(t Tool, c contractItem) item.Item {
 	case c.Action == "command" && len(c.Command) > 0:
 		d.Text = t.Name + " runs: " + strings.Join(c.Command, " ")
 	case c.Action == "trash":
-		d.Text = t.Name + " moves it to the Trash"
+		d.Text = t.Name + " deletes it"
 	}
 	switch {
 	case d.Text != "" && it.Level.Allowed():

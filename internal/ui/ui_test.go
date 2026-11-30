@@ -152,7 +152,7 @@ func screenText(m *Model) string { return ansi.Strip(m.render()) }
 
 func TestScanThenCleanShowsReceipt(t *testing.T) {
 	f := newFixture(t)
-	m := f.model(act.Trash)
+	m := f.model(act.Default)
 	drive(m, m.Init())
 	out := screenText(m)
 	for _, want := range []string{"decruft", "Go", "2.0 GB", "Android & Gradle", "free of 100.0 GB"} {
@@ -194,7 +194,7 @@ func TestDryRunRunsNothing(t *testing.T) {
 
 func TestProtectedNeverSelected(t *testing.T) {
 	f := newFixture(t)
-	m := f.model(act.Trash)
+	m := f.model(act.Default)
 	drive(m, m.Init())
 	// Select everything in every category, the protected one included.
 	for range 3 {
@@ -213,7 +213,7 @@ func TestProtectedNeverSelected(t *testing.T) {
 
 func TestNarrowAndNoColor(t *testing.T) {
 	f := newFixture(t)
-	m := f.model(act.Trash)
+	m := f.model(act.Default)
 	m.Update(tea.ColorProfileMsg{Profile: colorprofile.Ascii})
 	drive(m, m.Init())
 	for _, w := range []int{40, 60, 80, 140} {
@@ -231,7 +231,7 @@ func TestNarrowAndNoColor(t *testing.T) {
 
 func TestCtrlCStopsAfterCurrentStep(t *testing.T) {
 	f := newFixture(t)
-	m := f.model(act.Trash)
+	m := f.model(act.Default)
 	drive(m, m.Init())
 	press(m, "s", "c")
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
@@ -248,7 +248,7 @@ func TestCtrlCStopsAfterCurrentStep(t *testing.T) {
 
 func TestTreemapNavigation(t *testing.T) {
 	f := newFixture(t)
-	m := f.model(act.Trash)
+	m := f.model(act.Default)
 	drive(m, m.Init())
 	press(m, "t")
 	if m.screen != treemap || m.tmCat != -1 {

@@ -52,7 +52,7 @@ func TestDerivedDataIsLiveWhileXcodeRuns(t *testing.T) {
 	env := fakeEnv(t, nil)
 	mkdir(t, env.Home, "Library", "Developer", "Xcode", "DerivedData", "Shop-abcdefghijklmnopqrstuvwxyz")
 	r := scanXcode(context.Background(), env)
-	if len(r.Items) != 1 || r.Items[0].Name != "DerivedData · Shop" || r.Items[0].Level != item.Safe || r.Items[0].Action.Kind != item.Trash {
+	if len(r.Items) != 1 || r.Items[0].Name != "DerivedData · Shop" || r.Items[0].Level != item.Safe || r.Items[0].Action.Kind != item.Folder {
 		t.Fatalf("%+v", r.Items)
 	}
 	env.Running = func(n string) bool { return n == "Xcode" }

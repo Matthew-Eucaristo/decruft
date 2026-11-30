@@ -137,7 +137,7 @@
       <article class="card">
         <div class="ico" aria-hidden="true"><svg viewBox="0 0 48 16"><rect x="0" y="2" width="30" height="5" fill="#4a515b"/><rect x="30" y="2" width="18" height="5" fill="#3fbf7f"/><rect x="0" y="9" width="17" height="5" fill="#4a515b"/><rect x="17" y="9" width="31" height="5" fill="#3fbf7f"/></svg></div>
         <h3>Receipt</h3>
-        <p>The bars spring to their new sizes and free space is <em>measured</em> from the disk, before and after. Trash, freed-now and delegated are kept apart, because they mean different things.</p>
+        <p>The bars spring to their new sizes and free space is <em>measured</em> from the disk, before and after. Deleted, trashed, freed-now and delegated are kept apart, because they mean different things.</p>
         <p class="keyline">Under-delivering commands are flagged <span class="warn">claimed, not freed</span></p>
       </article>
     </div>
@@ -168,7 +168,7 @@
       <article class="cat" style="--c:#6E7CF5">
         <header><i></i><h3>Xcode &amp; Simulators</h3></header>
         <ul>
-          <li><span>DerivedData per project, DeviceSupport per OS</span><code>folder → Trash (while Xcode is closed)</code><span class="lv safe">● safe</span></li>
+          <li><span>DerivedData per project, DeviceSupport per OS</span><code>deleted when safe, Trash when review (Xcode closed)</code><span class="lv safe">● safe</span></li>
           <li><span>Unavailable simulators</span><code>xcrun simctl delete unavailable</code><span class="lv safe">● safe</span></li>
           <li><span>Simulator devices &amp; runtimes</span><code>xcrun simctl runtime delete &lt;id&gt;</code><span class="lv review">▲ review</span></li>
           <li><span>Archives (hold your dSYMs)</span><code>Xcode › Organizer</code><span class="lv protected">■ protected</span></li>
@@ -292,12 +292,12 @@
     <h2>Built to be trusted with your disk.</h2>
     <p class="intro">Cleaners earn their reputation by what they refuse to do. decruft fails closed, everywhere.</p>
     <div class="safety">
-      <article><h3><span class="sg">⌘</span>The official way only</h3><p>Caches go through their own tool's command, folders without one go to the Trash, family items go back to their own tool. <code>sudo</code> commands and apps that manage their own data are shown, never run.</p></article>
+      <article><h3><span class="sg">⌘</span>The official way only</h3><p>Caches go through their own tool's command, folders without one are removed by decruft, family items go back to their own tool. <code>sudo</code> commands and apps that manage their own data are shown, never run.</p></article>
       <article><h3><span class="sg">⎔</span>Pinned to what you saw</h3><p>Every item carries a fingerprint of its state: path, folder identity, level, command. Right before acting, decruft re-reads it, refuses on any change, and acts on the fresh copy only.</p></article>
       <article><h3><span class="sg live">◉</span>Live means hands off</h3><p>DerivedData while Xcode runs, a booted simulator or its runtime, the SDK while Android Studio runs, uv's cache while a uv process holds it: shown as live, never selectable.</p></article>
-      <article><h3><span class="sg">⌫</span>Trash by default</h3><p>Folders go to the Trash, where Put Back restores them. <code>--permanent</code> deletes instead. Official commands delete by design, so the plan and the receipt keep them apart.</p></article>
+      <article><h3><span class="sg">⌫</span>Delete what rebuilds, keep what is costly</h3><p>Safe items, which their tools make again (caches, build output, <code>node_modules</code>, DerivedData), are deleted. Review items go to the Trash, where Put Back restores them; <code>--permanent</code> deletes those too. A retired worktree always goes to the Trash with a rescue bundle of its unpushed work.</p></article>
       <article><h3><span class="sg">⊘</span>Fail closed</h3><p>An unknown safety level, unreadable tool output or another contract version: the item is protected or the source is skipped, with a warning. Never a guess.</p></article>
-      <article><h3><span class="sg">⛬</span>Guarded folder moves</h3><p>Absolute paths, inside your home folder, at least three levels deep, never through a symlink. Commands run by absolute path with fixed arguments, stdin closed, never through a shell.</p></article>
+      <article><h3><span class="sg">⛬</span>Guarded folder removals</h3><p>Absolute paths, inside your home folder, at least three levels deep, never through a symlink. Commands run by absolute path with fixed arguments, stdin closed, never through a shell.</p></article>
       <article><h3><span class="sg">◌</span>Read-only modes</h3><p><code>--list</code>, <code>--json</code> and <code>--dry-run</code> never change anything. <code>--yes</code> takes safe items only, never review ones.</p></article>
       <article><h3><span class="sg">∅</span>No residue, no network</h3><p>decruft writes no config, cache or state and never contacts the network itself. Uninstall it and nothing is left behind.</p></article>
     </div>
@@ -306,10 +306,10 @@
       <div class="window">
         <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">the receipt</span></div>
 <pre class="term static" aria-label="Example receipt"><span class="m b">decruft · done in 2s</span>
-  <span class="g">✓ Moved to Trash</span>        608.2 MB    3 item(s)  <span class="f">freed when you empty the Trash; Put Back restores</span>
+  <span class="g">✓ Deleted</span>               608.2 MB    3 item(s)  <span class="f">folders their tools rebuild</span>
   <span class="g">✓ Freed now</span>                1.8 GB    7 item(s)  <span class="f">xcrun simctl delete unavailable · go clean -cache · …</span>
   <span class="g">✓ Delegated</span>                1.1 GB    7 item(s)  <span class="f">flutterkill ×2 · nodekill ×2 · rustkill ×3 (each tool's own rules)</span>
-    <b>Free space  1.8 GB → 3.6 GB   +1.8 GB measured</b> · about 608.2 MB more when you empty the Trash
+    <b>Free space  1.8 GB → 5.3 GB   +3.5 GB measured</b>
     <span class="f">↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.</span></pre>
       </div>
       <p class="caption">Three numbers that mean three different things, never summed into one flattering total. Free space is measured, not estimated.</p>
@@ -425,7 +425,7 @@ brew untap matthew-eucaristo/tap            # if you no longer use the tap</code
   <div class="wrap narrow">
     <p class="kicker">Questions</p>
     <h2>Fair questions.</h2>
-    <details><summary>Will it delete something I need?</summary><p>Only what you select, and only through the owning tool's documented command or a move to the Trash. Anything that needs judgement is marked <span class="lv review">▲ review</span> and is never taken by <code>s</code> or <code>--yes</code>. Archives, Gradle and anything behind <code>sudo</code> are shown with instructions and never acted on.</p></details>
+    <details><summary>Will it delete something I need?</summary><p>Only what you select, and only through the owning tool's documented command, or by deleting a safe folder its tool rebuilds; review folders and retired worktrees go to the Trash. Anything that needs judgement is marked <span class="lv review">▲ review</span> and is never taken by <code>s</code> or <code>--yes</code>. Archives, Gradle and anything behind <code>sudo</code> are shown with instructions and never acted on.</p></details>
     <details><summary>Why not just <code>rm -rf ~/Library/Developer</code>?</summary><p>Because tools keep state about their own files. Go's module cache is read-only, so plain <code>rm</code> fails half-way; uv's cache goes inconsistent if you delete it by hand; simulator runtimes are registered with CoreSimulator. The official command is the one that leaves the tool in a correct state.</p></details>
     <details><summary>Why does it say “claimed, not freed”?</summary><p>Because decruft measures free space before and after with <code>statfs</code>. If a command frees far less than it promised (APFS clones, snapshots holding blocks), the receipt says so instead of repeating the promise. Where the estimate is only a ceiling (<code>uv cache prune</code> keeps entries still in use), the receipt counts what was measured.</p></details>
     <details><summary>Does it phone home?</summary><p>No. decruft makes no network requests and keeps no state. Commands it runs get a quiet environment (<code>HOMEBREW_NO_AUTO_UPDATE</code>, <code>NO_COLOR</code>, <code>PIP_NO_INPUT</code>, <code>HF_HUB_OFFLINE</code>…) so nothing updates itself either. This page loads nothing from third parties, too.</p></details>

@@ -27,7 +27,7 @@ func ids(items []item.Item) map[string]bool {
 
 func TestDedupe(t *testing.T) {
 	items := []item.Item{
-		builtin("dd", "/h/Library/Developer/Xcode/DerivedData/App-x", item.Trash),
+		builtin("dd", "/h/Library/Developer/Xcode/DerivedData/App-x", item.Folder),
 		delegated("flutterkill", "xcode-derived-data", "/h/Library/Developer/Xcode/DerivedData"), // contains a built-in: dropped
 		delegated("fell", "wt", "/h/dev/app/.claude/worktrees/a"),
 		delegated("nodekill", "nm", "/h/dev/app/.claude/worktrees/a/node_modules"), // inside fell's worktree: dropped
@@ -54,7 +54,7 @@ func TestDedupe(t *testing.T) {
 }
 
 func TestDedupeKeepsSameSourceSiblings(t *testing.T) {
-	items := []item.Item{builtin("a", "/h/a", item.Trash), builtin("b", "/h/a/b", item.Trash)}
+	items := []item.Item{builtin("a", "/h/a", item.Folder), builtin("b", "/h/a/b", item.Folder)}
 	if out, _ := Dedupe(items); len(out) != 2 {
 		t.Fatal("one module's own items are never deduplicated against each other")
 	}
