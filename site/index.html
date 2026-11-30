@@ -168,7 +168,8 @@
       <article class="cat" style="--c:#6E7CF5">
         <header><i></i><h3>Xcode &amp; Simulators</h3></header>
         <ul>
-          <li><span>DerivedData per project, DeviceSupport per OS</span><code>deleted when safe, Trash when review (Xcode closed)</code><span class="lv safe">● safe</span></li>
+          <li><span>DerivedData per project</span><code>deleted (Xcode closed)</code><span class="lv safe">● safe</span></li>
+          <li><span>DeviceSupport per OS version</span><code>to the Trash (Xcode closed)</code><span class="lv review">▲ review</span></li>
           <li><span>Unavailable simulators</span><code>xcrun simctl delete unavailable</code><span class="lv safe">● safe</span></li>
           <li><span>Simulator devices &amp; runtimes</span><code>xcrun simctl runtime delete &lt;id&gt;</code><span class="lv review">▲ review</span></li>
           <li><span>Archives (hold your dSYMs)</span><code>Xcode › Organizer</code><span class="lv protected">■ protected</span></li>
@@ -306,7 +307,7 @@
       <div class="window">
         <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">the receipt</span></div>
 <pre class="term static" aria-label="Example receipt"><span class="m b">decruft · done in 2s</span>
-  <span class="g">✓ Deleted</span>               608.2 MB    3 item(s)  <span class="f">folders their tools rebuild</span>
+  <span class="g">✓ Deleted</span>               608.2 MB    3 item(s)  <span class="f">folders, not kept in the Trash</span>
   <span class="g">✓ Freed now</span>                1.8 GB    7 item(s)  <span class="f">xcrun simctl delete unavailable · go clean -cache · …</span>
   <span class="g">✓ Delegated</span>                1.1 GB    7 item(s)  <span class="f">flutterkill ×2 · nodekill ×2 · rustkill ×3 (each tool's own rules)</span>
     <b>Free space  1.8 GB → 5.3 GB   +3.5 GB measured</b>

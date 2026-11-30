@@ -437,7 +437,7 @@
     const line = (label, arr, desc) => arr.length ? `<span class="ln">${sp("g", "✓ " + pad(label, 18))}${padL(fmt(sum(arr, (i) => i.size0)), 10)}  ${padL(String(arr.length), 4)} item(s)  ${sp("g", trunc(desc, Math.max(0, cols - 48)))}</span>` : "";
     const cmds = [...new Set(r.cmd.map((i) => i.cmd.split(" ").slice(0, i.cmd.startsWith("xcrun simctl delete 9") ? 3 : 4).join(" ").replace(/ [0-9A-F]{8}-.*$/, "")))];
     const fam = Object.entries(r.family.reduce((m, i) => (m[i.tool] = (m[i.tool] || 0) + 1, m), {})).map(([t, n]) => t + " ×" + n).join(" · ");
-    out += line("Deleted", r.folder.filter((i) => !toTrash(i)), "folders their tools rebuild");
+    out += line("Deleted", r.folder.filter((i) => !toTrash(i)), "folders, not kept in the Trash");
     out += line("Moved to Trash", r.folder.filter(toTrash), "costly to get back; Put Back restores");
     out += line("Freed now", r.cmd, cmds.slice(0, 3).join(" · ") + (cmds.length > 3 ? " · " + (cmds.length - 3) + " more" : ""));
     const famTrash = sum(r.family.filter(toTrash), (i) => i.size0);

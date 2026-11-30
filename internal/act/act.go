@@ -62,7 +62,7 @@ func ClassOf(it *item.Item) Class {
 // ToTrash reports whether the item's folder goes to the Trash in this mode.
 func (m Mode) ToTrash(it *item.Item) bool { return m.toTrash(ClassOf(it)) }
 
-func (m Mode) toTrash(c Class) bool { return c == Retired || (c == Costly && m == Default) }
+func (m Mode) toTrash(c Class) bool { return c == Retired || (c == Costly && m != Permanent) }
 
 func (m Mode) family(c Class) family.Mode {
 	switch {
