@@ -558,3 +558,51 @@ func TestHubCacheResolvesLikeHuggingfaceHub(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentsAreShownNeverActedOn(t *testing.T) {
+	env := fakeEnv(t, nil)
+	mkdir(t, env.Home, ".claude", "projects", "-Users-me-dev-shop")
+	mkdir(t, env.Home, "Library", "Application Support", "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks", "1")
+	mkdir(t, env.Home, "Library", "Application Support", "Claude", "vm_bundles", "claudevm.bundle")
+	if err := os.WriteFile(filepath.Join(env.Home, ".claude", "settings.json"), []byte(`{"cleanupPeriodDays": 7}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]item.Item{}
+	for _, it := range scanAgents(context.Background(), env).Items {
+		if it.Selectable() || it.Category != item.Agents || it.Level != item.Protected {
+			t.Fatalf("shown only: %+v", it)
+		}
+		byName[it.Name] = it
+	}
+	if len(byName) != 3 {
+		t.Fatalf("only what exists: %+v", byName)
+	}
+	if it := byName["Claude Code transcripts"]; it.Note != "kept 7 days (cleanupPeriodDays)" || it.Action.Kind != item.Manual {
+		t.Fatalf("%+v", it)
+	}
+	if it := byName["Cline tasks (Code)"]; it.Action.How != "Cline › History: delete tasks" {
+		t.Fatalf("%+v", it)
+	}
+	if it := byName["Claude app VM bundle"]; it.Action.Kind != item.None {
+		t.Fatalf("no documented cleanup: %+v", it)
+	}
+}
+
+func TestAgentsFollowTheirHomeVariables(t *testing.T) {
+	env := fakeEnv(t, nil)
+	codex := filepath.Join(t.TempDir(), "codex")
+	mkdir(t, codex, "sessions", "2026")
+	env.Getenv = func(k string) string {
+		if k == "CODEX_HOME" {
+			return codex
+		}
+		return ""
+	}
+	r := scanAgents(context.Background(), env)
+	if len(r.Items) != 1 || r.Items[0].Path != filepath.Join(codex, "sessions") {
+		t.Fatalf("%+v", r.Items)
+	}
+	if r.Items[0].Note != "" {
+		t.Fatalf("no Claude note on Codex: %+v", r.Items[0])
+	}
+}

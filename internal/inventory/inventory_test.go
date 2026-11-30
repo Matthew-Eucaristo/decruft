@@ -31,7 +31,9 @@ func TestDedupe(t *testing.T) {
 		delegated("flutterkill", "xcode-derived-data", "/h/Library/Developer/Xcode/DerivedData"), // contains a built-in: dropped
 		delegated("fell", "wt", "/h/dev/app/.claude/worktrees/a"),
 		delegated("nodekill", "nm", "/h/dev/app/.claude/worktrees/a/node_modules"), // inside fell's worktree: dropped
-		builtin("gradle", "/h/.gradle/caches", item.None),                          // info only: loses to a tool that acts
+		builtin("gradle", "/h/.gradle/caches", item.Manual),                        // explained in words only: loses to a tool that acts
+		builtin("history", "/h/.claude", item.None),
+		delegated("rustkill", "target", "/h/.claude/worktrees/x/target"), // inside an info item: kept
 		delegated("flutterkill", "gradle-caches", "/h/.gradle/caches"),
 		builtin("simctl-unavailable", "", item.Command),
 		delegated("flutterkill", "simulators-unavailable", ""), // the same thing without a path
@@ -40,7 +42,7 @@ func TestDedupe(t *testing.T) {
 	}
 	out, dropped := Dedupe(items)
 	got := ids(out)
-	want := []string{"dd", "fell:wt", "flutterkill:gradle-caches", "simctl-unavailable", "nodekill:same"}
+	want := []string{"dd", "fell:wt", "flutterkill:gradle-caches", "history", "rustkill:target", "simctl-unavailable", "nodekill:same"}
 	for _, id := range want {
 		if !got[id] {
 			t.Errorf("missing %s", id)

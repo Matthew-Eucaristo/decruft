@@ -63,6 +63,18 @@ func What(it *item.Item) string {
 	return it.Action.How
 }
 
+// Why is the evidence behind an item's level and its note, in one line.
+func Why(it *item.Item) string {
+	var why []string
+	for _, r := range it.Reasons {
+		why = append(why, r.Detail)
+	}
+	if it.Note != "" {
+		why = append(why, it.Note)
+	}
+	return strings.Join(why, " · ")
+}
+
 // List prints a readable table, grouped by category, largest first.
 func List(w io.Writer, s Scan) {
 	tilde := func(p string) string { return format.Tilde(p, s.Home) }
@@ -95,6 +107,9 @@ func List(w io.Writer, s Scan) {
 			name += "  " + tilde(it.Path)
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", size, it.Level, name, tildeAll(What(&it), s.Home))
+		if why := Why(&it); why != "" {
+			fmt.Fprintf(tw, "  \t\t\t%s\n", tildeAll(why, s.Home))
+		}
 	}
 	tw.Flush()
 	if len(s.Items) == 0 {
@@ -183,7 +198,17 @@ func JSON(w io.Writer, s Scan) error {
 		it.Path = format.Tilde(it.Path, s.Home)
 		it.Action.Argv = append([]string(nil), it.Action.Argv...)
 		for j, a := range it.Action.Argv {
-			it.Action.Argv[j] = format.Tilde(a, s.Home)
+			it.Action.Argv[j] = tildeAll(a, s.Home)
+		}
+		it.Action.How, it.Note, it.Explain = tildeAll(it.Action.How, s.Home), tildeAll(it.Note, s.Home), tildeAll(it.Explain, s.Home)
+		it.Reasons = append([]item.Reason(nil), it.Reasons...)
+		for j := range it.Reasons {
+			it.Reasons[j].Detail = tildeAll(it.Reasons[j].Detail, s.Home)
+		}
+		if it.Delegate != nil {
+			d := *it.Delegate
+			d.Text = tildeAll(d.Text, s.Home)
+			it.Delegate = &d
 		}
 		items[i] = it
 	}
