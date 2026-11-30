@@ -30,7 +30,12 @@ func scan(t *testing.T) Scan {
 
 func TestJSONHasNoHomePath(t *testing.T) {
 	var b bytes.Buffer
-	if err := JSON(&b, scan(t)); err != nil {
+	s := scan(t)
+	s.Items = append(s.Items, item.Item{ID: "c", Name: "Transcripts", Category: item.Agents, Level: item.Protected, Note: "in " + s.Home + "/.claude",
+		Reasons:  []item.Reason{{Code: "x", Level: item.Protected, Detail: "see " + s.Home + "/.claude/settings.json"}},
+		Action:   item.Action{Kind: item.Manual, How: "edit " + s.Home + "/.claude/settings.json", Argv: []string{"hf", "--cache-dir=" + s.Home + "/.cache"}},
+		Delegate: &item.Delegation{Tool: "fell", Text: "retire " + s.Home + "/dev/wt"}})
+	if err := JSON(&b, s); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -100,4 +105,24 @@ func TestReceiptCountsACeilingAsMeasured(t *testing.T) {
 	if got := freed(); got != 3e9+1.4e9 {
 		t.Fatalf("a ceiling is never exceeded: %d", got)
 	}
+}
+
+func TestListSaysWhyUnderTheAction(t *testing.T) {
+	s := scan(t)
+	s.Items[1].Reasons = []item.Reason{{Code: "only_runtime", Level: item.Review, Detail: "the only iOS runtime"}}
+	s.Items[1].Note = "last used in " + s.Home + "/dev/app"
+	var b bytes.Buffer
+	List(&b, s)
+	lines := strings.Split(b.String(), "\n")
+	for i, l := range lines {
+		if !strings.Contains(l, "runs xcrun simctl") {
+			continue
+		}
+		why := lines[i+1]
+		if strings.TrimSpace(why) != "the only iOS runtime · last used in ~/dev/app" || strings.Index(why, "the only") != strings.Index(l, "runs xcrun") {
+			t.Fatalf("why line not under the action:\n%s\n%s", l, why)
+		}
+		return
+	}
+	t.Fatalf("no runtime line:\n%s", b.String())
 }

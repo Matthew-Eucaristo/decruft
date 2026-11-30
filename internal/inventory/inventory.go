@@ -184,14 +184,15 @@ func Sort(items []item.Item) {
 
 // rank decides who owns overlapping bytes: a built-in module with an
 // official command first, then the family tool, then a built-in that only
-// informs (Gradle's folders), so a tool that can act is not hidden by one
-// that cannot. A family tool's item counts as the tool's even when the tool
-// offers no action for it (protected, live or an action decruft does not
-// know), so the tool's own verdict is what stays visible.
+// informs (Gradle's folders, an agent's history: no action, or one in words
+// with no command), so a tool that can act is not hidden by one that cannot.
+// A family tool's item counts as the tool's even when the tool offers no
+// action for it (protected, live or an action decruft does not know), so
+// the tool's own verdict is what stays visible.
 func rank(it *item.Item) int {
 	builtin := it.Delegate == nil && it.Action.Kind != item.Handoff && toolOrder(it.Source) < 0
 	switch {
-	case builtin && it.Action.Kind != item.None:
+	case builtin && it.Action.Kind != item.None && (it.Action.Kind != item.Manual || len(it.Action.Argv) > 0):
 		return 0
 	case !builtin:
 		return 1
@@ -216,7 +217,9 @@ func toolOrder(source string) int {
 // win, then the outer item: fell's worktree over nodekill's node_modules
 // inside it, so the same bytes are never offered twice. Two family tools on
 // the same path go by family.Known's order: rustkill keeps a Tauri app's
-// src-tauri/target over nodekill's tauri-target.
+// src-tauri/target over nodekill's tauri-target. An item that only informs
+// stays beside what a tool offers inside it (an agent's history around a
+// target folder): it is never offered, so no byte is offered twice.
 func Dedupe(items []item.Item) ([]item.Item, int) {
 	drop := make([]bool, len(items))
 	kinds := map[string]bool{}
@@ -261,6 +264,9 @@ func Dedupe(items []item.Item) ([]item.Item, int) {
 				}
 			case aInB:
 				loser = i
+			}
+			if outer := (loser == i && bInA && !aInB) || (loser == j && aInB && !bInA); outer && rank(&items[loser]) == 2 {
+				continue
 			}
 			drop[loser] = true
 		}

@@ -19,6 +19,7 @@ const (
 	Flutter
 	Rust
 	Worktrees
+	Agents
 	System
 	numCategories
 )
@@ -48,6 +49,7 @@ var categoryInfo = [numCategories]struct {
 	Flutter:    {"flutter", "Flutter & Dart", "#4CC3F2"},
 	Rust:       {"rust", "Rust & Cargo", "#D9483B"},
 	Worktrees:  {"worktrees", "Git worktrees", "#C9A27A"},
+	Agents:     {"agents", "AI agents", "#F27A8A"},
 	System:     {"system", "System packages", "#9AA5B1"},
 }
 
