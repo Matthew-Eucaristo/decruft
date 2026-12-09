@@ -69,8 +69,8 @@ jobs:
           decruft --version | grep -qF "$(sed -n 's/^pkgver=//p' /home/builder/pkg/PKGBUILD)"
           mkdir -p ~/dev/app/node_modules/next && echo '{"dependencies":{"next":"16"}}' > ~/dev/app/package.json
           echo '{}' > ~/dev/app/package-lock.json && echo x > ~/dev/app/node_modules/next/index.js
-          decruft --list | tee list.txt
+          go build -o /tmp/decruft-head .
+          /tmp/decruft-head --list | tee list.txt
           grep -q 'node_modules' list.txt
-          decruft --yes --dry-run
+          /tmp/decruft-head --yes --dry-run
           test -f ~/dev/app/node_modules/next/index.js
-          go run . --list
