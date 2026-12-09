@@ -10,11 +10,6 @@ class Decruft < Formula
   head "https://github.com/Matthew-Eucaristo/decruft.git", branch: "main"
 
   depends_on "go" => :build
-  # The family cleaners decruft shows and hands removals back to.
-  depends_on "matthew-eucaristo/tap/fell"
-  depends_on "matthew-eucaristo/tap/flutterkill"
-  depends_on "matthew-eucaristo/tap/nodekill"
-  depends_on "matthew-eucaristo/tap/rustkill"
 
   def install
     system "go", "build", *std_go_args(ldflags: "-X main.version=#{version}")
@@ -22,7 +17,7 @@ class Decruft < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/decruft --version")
-    output = shell_output("#{bin}/decruft --json --no-family")
+    output = shell_output("#{bin}/decruft --json")
     assert_match "\"schema_version\": 1", output
   end
 end

@@ -169,10 +169,6 @@ func (m *Model) listKey(k string) (tea.Model, tea.Cmd) {
 		m.toggle(its)
 	case "enter":
 		return m.confirm()
-	case "o":
-		if it := m.listItem(); it != nil && it.Action.Kind == item.Handoff {
-			return m, m.handoff(it)
-		}
 	case "t":
 		m.tmCat, m.screen = m.listCat, treemap
 		if it := m.listItem(); it != nil {
@@ -224,10 +220,6 @@ func (m *Model) treemapKey(k string) (tea.Model, tea.Cmd) {
 			m.toggle([]*item.Item{t.it})
 		case m.tmCat < 0 && t.key != "rest":
 			m.toggle(m.catItems(t.cat))
-		}
-	case "o":
-		if t.it != nil && t.it.Action.Kind == item.Handoff {
-			return m, m.handoff(t.it)
 		}
 	case "t":
 		if m.tmCat >= 0 {

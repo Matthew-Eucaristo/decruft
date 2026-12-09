@@ -53,19 +53,25 @@ func (l Level) Rank() int {
 type Kind string
 
 const (
-	Command  Kind = "command"  // the owning tool's official cleanup; deletes by its own design
-	Folder   Kind = "folder"   // a folder decruft deletes itself: it rebuilds (DerivedData)
-	Delegate Kind = "delegate" // handed to a family tool through its plan/apply contract
-	Handoff  Kind = "handoff"  // a family tool without a contract: open it to clean
-	Manual   Kind = "manual"   // needs sudo or an app's own UI: shown, never run
-	None     Kind = "none"     // information only
+	Command Kind = "command" // the owning tool's official cleanup; deletes by its own design
+	Folder  Kind = "folder"  // a folder decruft removes itself (deleted when safe, Trash when review)
+	Retire  Kind = "retire"  // a git worktree: saves rescue bundle, moves to Trash, prunes git
+	Manual  Kind = "manual"  // needs sudo or an app's own UI: shown, never run
+	None    Kind = "none"    // information only
 )
+
+type RetireSpec struct {
+	MainRepo string `json:"main_repo"`
+	HeadSHA  string `json:"head_sha,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+}
 
 // Action is exactly what removing the item would do.
 type Action struct {
-	Kind Kind     `json:"kind"`
-	Argv []string `json:"argv,omitempty"` // the command decruft runs (Command) or shows (Manual)
-	Env  []string `json:"-"`              // extra environment for Argv
+	Kind   Kind        `json:"kind"`
+	Argv   []string    `json:"argv,omitempty"` // the command decruft runs (Command) or shows (Manual)
+	Env    []string    `json:"-"`              // extra environment for Argv
+	Retire *RetireSpec `json:"retire,omitempty"`
 	// How explains a Manual or None action in words ("Xcode › Settings › Components").
 	How string `json:"how,omitempty"`
 }
@@ -100,19 +106,10 @@ type Reason struct {
 	Detail string `json:"detail"`
 }
 
-// Delegation ties an item to the family tool that owns it.
-type Delegation struct {
-	Tool        string `json:"tool"`
-	ID          string `json:"id"`
-	Fingerprint string `json:"fingerprint"`
-	Action      string `json:"action,omitempty"` // fell's strip/retire; empty when implied
-	Text        string `json:"text"`             // what the tool will do, in words
-}
-
 // Item is one reclaimable thing.
 type Item struct {
 	ID       string   `json:"id"`
-	Source   string   `json:"source"` // built-in module ID or family tool name
+	Source   string   `json:"source"`
 	Category Category `json:"category"`
 	Kind     string   `json:"kind"`
 	Name     string   `json:"name"`
@@ -125,13 +122,12 @@ type Item struct {
 	// UpTo marks Frees as an upper bound (prune commands keep what is in use).
 	UpTo bool `json:"up_to,omitempty"`
 	// SystemData marks bytes macOS files under "System Data" in Settings.
-	SystemData bool        `json:"system_data,omitempty"`
-	Level      Level       `json:"level"`
-	Reasons    []Reason    `json:"reasons,omitempty"`
-	Action     Action      `json:"action"`
-	Delegate   *Delegation `json:"delegate,omitempty"`
-	Explain    string      `json:"explain"`
-	Regenerate string      `json:"regenerate,omitempty"`
+	SystemData bool     `json:"system_data,omitempty"`
+	Level      Level    `json:"level"`
+	Reasons    []Reason `json:"reasons,omitempty"`
+	Action     Action   `json:"action"`
+	Explain    string   `json:"explain"`
+	Regenerate string   `json:"regenerate,omitempty"`
 	// Regrows marks working-set caches that come back as soon as you build.
 	Regrows bool `json:"regrows,omitempty"`
 	// Rebuilt is when the cache folder was last created, a hint at regrowth.
@@ -148,7 +144,7 @@ type Item struct {
 // Selectable reports whether decruft can act on the item itself.
 func (it *Item) Selectable() bool {
 	switch it.Action.Kind {
-	case Command, Folder, Delegate:
+	case Command, Folder, Retire:
 		return it.Level.Allowed()
 	}
 	return false
@@ -192,7 +188,11 @@ func (it *Item) Has(code string) bool {
 // out, so a cache growing between scan and apply does not invalidate a plan.
 func (it *Item) Seal() {
 	h := sha256.New()
-	for _, s := range append([]string{it.ID, it.Kind, it.Path, string(it.Level), string(it.Action.Kind), strings.Join(it.Action.Argv, "\x00")}, it.Evidence...) {
+	parts := []string{it.ID, it.Kind, it.Path, string(it.Level), string(it.Action.Kind), strings.Join(it.Action.Argv, "\x00")}
+	if it.Action.Retire != nil {
+		parts = append(parts, it.Action.Retire.MainRepo, it.Action.Retire.HeadSHA, it.Action.Retire.Branch)
+	}
+	for _, s := range append(parts, it.Evidence...) {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}

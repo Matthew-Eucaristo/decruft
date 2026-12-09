@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
+	"github.com/Matthew-Eucaristo/decruft/internal/procs"
 	"github.com/Matthew-Eucaristo/decruft/internal/size"
+	"github.com/Matthew-Eucaristo/decruft/internal/workspace"
 )
 
 // Env is everything a module may touch, so tests can replace the machine.
@@ -33,10 +35,79 @@ type Env struct {
 	Running func(name string) bool
 	// Measure sizes a tree: on disk, and what removing it frees now.
 	Measure func(path string) Measured
-	// Roots are the project folders given on the command line (the family
-	// tools' roots); empty means ~/dev. Read only, e.g. to see which NDK a
-	// project uses.
+	// Roots are the project folders given on the command line; empty means ~/dev (or common dev roots).
 	Roots []string
+	// Procs is the shared process snapshot for this scan (nil falls back to Running).
+	Procs *procs.Table
+	// Workspace is the shared project intelligence graph built once per scan.
+	Workspace *workspace.Index
+	// Now returns the current time; nil defaults to time.Now.
+	Now func() time.Time
+	// CheckPath and CheckKind narrow a pre-action re-scan in act.check() so
+	// unrelated expensive probes (like walking other projects' node_modules)
+	// are skipped while the target item is still freshly verified.
+	CheckPath string
+	CheckKind string
+}
+
+func (e *Env) Clock() time.Time {
+	if e != nil && e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
+}
+
+func (e *Env) Prepare(ctx context.Context) {
+	if e == nil {
+		return
+	}
+	if e.Procs == nil && e.Running == nil {
+		e.Procs = procs.Snapshot()
+	}
+	if e.Workspace == nil {
+		var fndk string
+		if e.LookPath != nil {
+			fndk = flutterNDK(e)
+		}
+		e.Workspace = workspace.Scan(ctx, e.Home, e.Roots, fndk)
+	}
+}
+
+func (e *Env) RefreshProcs() {
+	if e == nil {
+		return
+	}
+	e.Procs = procs.Snapshot()
+}
+
+func (e *Env) AnyRunning(names ...string) []procs.Proc {
+	if e == nil {
+		return nil
+	}
+	if e.Procs != nil {
+		return e.Procs.Matching(names...)
+	}
+	if e.Running != nil {
+		var out []procs.Proc
+		for _, n := range names {
+			if e.Running(n) {
+				out = append(out, procs.Proc{Command: n})
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func (e *Env) ProcsInside(dir string) []procs.Proc {
+	if e == nil || e.Procs == nil {
+		return nil
+	}
+	return e.Procs.Inside(dir)
+}
+
+func (e *Env) IsRunning(names ...string) bool {
+	return len(e.AnyRunning(names...)) > 0
 }
 
 // Measured is a sized tree.
@@ -55,7 +126,6 @@ func System() *Env {
 		Getenv:   os.Getenv,
 		LookPath: exec.LookPath,
 		Output:   output,
-		Running:  running,
 		Measure:  measure,
 	}
 }

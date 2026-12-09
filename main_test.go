@@ -10,13 +10,10 @@ import (
 	"testing"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/disk"
-	"github.com/Matthew-Eucaristo/decruft/internal/family"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 	"github.com/Matthew-Eucaristo/decruft/internal/module"
 )
 
-// testDeps is a machine with one safe command item, one review item and
-// one folder, and no family tools.
 func testDeps(t *testing.T) (deps, *[]string) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "Library", "Caches", "tool")
@@ -39,7 +36,6 @@ func testDeps(t *testing.T) (deps, *[]string) {
 	free := int64(5e9)
 	d := deps{
 		env: env, modset: []module.Module{mod},
-		fam: &family.Family{Home: home, LookPath: env.LookPath},
 		run: func(_ context.Context, _ []string, argv []string) error {
 			ran = append(ran, strings.Join(argv, " "))
 			free += 1e9
@@ -67,7 +63,7 @@ func TestNonTTYPrintsListAndActsOnNothing(t *testing.T) {
 func TestJSONActsOnNothing(t *testing.T) {
 	d, ran := testDeps(t)
 	var out bytes.Buffer
-	if err := runWith([]string{"--json", "--no-family"}, &out, &out, d); err != nil {
+	if err := runWith([]string{"--json"}, &out, &out, d); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), `"schema_version": 1`) || len(*ran) != 0 || strings.Contains(out.String(), d.env.Home) {
@@ -78,7 +74,7 @@ func TestJSONActsOnNothing(t *testing.T) {
 func TestYesCleansOnlySafeItems(t *testing.T) {
 	d, ran := testDeps(t)
 	var out bytes.Buffer
-	if err := runWith([]string{"--yes", "--no-family"}, &out, &out, d); err != nil {
+	if err := runWith([]string{"--yes"}, &out, &out, d); err != nil {
 		t.Fatal(err)
 	}
 	if len(*ran) != 1 || (*ran)[0] != "/bin/tool clean" {
@@ -92,7 +88,7 @@ func TestYesCleansOnlySafeItems(t *testing.T) {
 func TestYesDryRunRunsNothing(t *testing.T) {
 	d, ran := testDeps(t)
 	var out bytes.Buffer
-	if err := runWith([]string{"--yes", "--dry-run", "--no-family"}, &out, &out, d); err != nil {
+	if err := runWith([]string{"--yes", "--dry-run"}, &out, &out, d); err != nil {
 		t.Fatal(err)
 	}
 	if len(*ran) != 0 || !strings.Contains(out.String(), "Would free") {

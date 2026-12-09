@@ -12,6 +12,7 @@ const (
 	Xcode Category = iota
 	Go
 	Homebrew
+	Python
 	Packages
 	Containers
 	Android
@@ -39,18 +40,19 @@ func Categories() []Category {
 var categoryInfo = [numCategories]struct {
 	key, name, color string
 }{
-	Xcode:      {"xcode", "Xcode & Simulators", "#6E7CF5"},
+	Xcode:      {"xcode", "Xcode & Apple", "#6E7CF5"},
 	Go:         {"go", "Go", "#2EC4B6"},
 	Homebrew:   {"homebrew", "Homebrew", "#F59E42"},
-	Packages:   {"packages", "Package caches", "#B48CF2"},
-	Containers: {"containers", "Containers", "#E879B9"},
-	Android:    {"android", "Android & Gradle", "#8BD346"},
-	Node:       {"node", "Node.js", "#E8C93A"},
+	Python:     {"python", "Python & ML", "#2F855A"},
+	Packages:   {"packages", "Languages & Caches", "#B48CF2"},
+	Containers: {"containers", "Containers & VMs", "#E879B9"},
+	Android:    {"android", "Android & JVM", "#8BD346"},
+	Node:       {"node", "JS / TS & Node", "#E8C93A"},
 	Flutter:    {"flutter", "Flutter & Dart", "#4CC3F2"},
 	Rust:       {"rust", "Rust & Cargo", "#D9483B"},
 	Worktrees:  {"worktrees", "Git worktrees", "#C9A27A"},
 	Agents:     {"agents", "AI agents", "#F27A8A"},
-	System:     {"system", "System packages", "#9AA5B1"},
+	System:     {"system", "OS & Packages", "#9AA5B1"},
 }
 
 func (c Category) valid() bool { return c >= 0 && c < numCategories }

@@ -19,7 +19,7 @@ func scan(t *testing.T) Scan {
 	home := "/Users/someone"
 	return Scan{Home: home, Version: "test",
 		Disk:     disk.Info{Name: "Disk", Total: 100e9, Free: 20e9, Purgeable: 5e9, Swap: -1, Trash: -1, TrashNote: "the Trash cannot be read"},
-		Warnings: []string{"fell: could not read " + home + "/dev/x"},
+		Warnings: []string{"worktrees: could not read " + home + "/dev/x"},
 		Items: []item.Item{
 			{ID: "a", Name: "Go build cache", Category: item.Go, Path: home + "/Library/Caches/go-build", Bytes: 2e9, Frees: 2e9, Level: item.Safe,
 				Action: item.Action{Kind: item.Command, Argv: []string{home + "/go/bin/tool", "clean"}}},
@@ -32,9 +32,8 @@ func TestJSONHasNoHomePath(t *testing.T) {
 	var b bytes.Buffer
 	s := scan(t)
 	s.Items = append(s.Items, item.Item{ID: "c", Name: "Transcripts", Category: item.Agents, Level: item.Protected, Note: "in " + s.Home + "/.claude",
-		Reasons:  []item.Reason{{Code: "x", Level: item.Protected, Detail: "see " + s.Home + "/.claude/settings.json"}},
-		Action:   item.Action{Kind: item.Manual, How: "edit " + s.Home + "/.claude/settings.json", Argv: []string{"hf", "--cache-dir=" + s.Home + "/.cache"}},
-		Delegate: &item.Delegation{Tool: "fell", Text: "retire " + s.Home + "/dev/wt"}})
+		Reasons: []item.Reason{{Code: "x", Level: item.Protected, Detail: "see " + s.Home + "/.claude/settings.json"}},
+		Action:  item.Action{Kind: item.Manual, How: "edit " + s.Home + "/.claude/settings.json", Argv: []string{"hf", "--cache-dir=" + s.Home + "/.cache"}, Retire: &item.RetireSpec{MainRepo: s.Home + "/dev/repo"}}})
 	if err := JSON(&b, s); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,7 @@ func TestJSONHasNoHomePath(t *testing.T) {
 	if strings.Contains(out, "/Users/someone") {
 		t.Fatalf("home path leaked:\n%s", out)
 	}
-	for _, want := range []string{`"~/Library/Caches/go-build"`, `"~/go/bin/tool"`, `"schema_version": 1`, `"removable_bytes": 10000000000`} {
+	for _, want := range []string{`"~/Library/Caches/go-build"`, `"~/go/bin/tool"`, `"~/dev/repo"`, `"schema_version": 1`, `"removable_bytes": 10000000000`} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %s in\n%s", want, out)
 		}
@@ -67,13 +66,12 @@ func TestReceiptKeepsKindsApart(t *testing.T) {
 	r := Receipt{Before: 10e9, After: 13e9, Regrows: true, Outcomes: []act.Outcome{
 		{Name: "a", How: act.Deleted, Estimate: 1e9},
 		{Name: "b", How: act.Freed, Estimate: 3e9, What: "/opt/homebrew/bin/go clean -cache"},
-		{Name: "c", How: act.Delegated, Source: "nodekill", Estimate: 2e9, InTrash: true},
-		{Name: "f", How: act.Delegated, Source: "nodekill", Estimate: 5e8},
+		{Name: "c", How: act.Trashed, Estimate: 2e9},
 		{Name: "d", How: act.Refused, Estimate: 1e9, Error: "changed since the scan"},
 		{Name: "e", How: act.Freed, Estimate: 4e9, What: "xcrun simctl runtime delete X", Claimed: true},
 	}}
 	text := strings.Join(r.Lines(), "\n")
-	for _, want := range []string{"Deleted", "1.0 GB", "Freed now", "go clean -cache", "Delegated", "nodekill ×2", "2.0 GB of it went to the " + trash.Name,
+	for _, want := range []string{"Deleted", "1.0 GB", "Freed now", "go clean -cache", "Moved to " + trash.Name, "2.0 GB",
 		"Refused", "changed since the scan", "Claimed, not freed", "10.0 GB → 13.0 GB", "+3.0 GB measured", "2.0 GB more when you empty"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
@@ -97,7 +95,7 @@ func TestReceiptCountsACeilingAsMeasured(t *testing.T) {
 		{Name: "go", How: act.Freed, Estimate: 3e9, Freed: 3e9, What: "go clean -cache"},
 		{Name: "uv", How: act.Freed, Estimate: 1.4e9, Freed: 2e6, UpTo: true, What: "uv cache prune"},
 	}}
-	freed := func() int64 { _, _, f, _, _, _, _, _ := r.Buckets(); return f.Bytes }
+	freed := func() int64 { _, _, f, _, _, _, _ := r.Buckets(); return f.Bytes }
 	if got := freed(); got != 3e9+2e6 {
 		t.Fatalf("freed %d", got)
 	}

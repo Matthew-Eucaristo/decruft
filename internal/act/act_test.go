@@ -2,23 +2,18 @@ package act
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Matthew-Eucaristo/decruft/internal/family"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 	"github.com/Matthew-Eucaristo/decruft/internal/module"
 )
 
-// machine is a fake home with one folder per test item and a module that
-// offers them, like a real built-in module does.
 type machine struct {
 	home    string
 	free    int64
@@ -125,7 +120,6 @@ func TestDryRunNeverActs(t *testing.T) {
 
 func TestTamperedItemIsRefused(t *testing.T) {
 	mc := newMachine(t)
-	// A caller swaps the command of a safe item: the module's own copy wins.
 	it := mc.item("cmd")
 	it.Action.Argv = []string{"/bin/rm", "-rf", "/"}
 	o := mc.executor(Default).Do(context.Background(), Step{Items: []item.Item{it}})[0]
@@ -139,7 +133,7 @@ func TestSudoAndProtectedAreRefused(t *testing.T) {
 	ex := mc.executor(Default)
 	for _, id := range []string{"sudo", "prot"} {
 		it := mc.item(id)
-		it.Level = item.Safe // even if a caller tampers with the level
+		it.Level = item.Safe
 		if id == "prot" {
 			it.Action = item.Action{Kind: item.Folder}
 		}
@@ -160,7 +154,6 @@ func TestChangedSinceScanIsRefused(t *testing.T) {
 	mc := newMachine(t)
 	it := mc.item("cmd")
 	ex := mc.executor(Default)
-	// The folder is replaced: same path, new identity in the fingerprint.
 	mc.items = func(home string) []item.Item {
 		x := it
 		x.Evidence = []string{"other-inode"}
@@ -170,7 +163,6 @@ func TestChangedSinceScanIsRefused(t *testing.T) {
 	if o := ex.Do(context.Background(), Step{Items: []item.Item{it}})[0]; o.How != Refused || !strings.Contains(o.Error, "changed") {
 		t.Fatalf("%+v", o)
 	}
-	// And gone entirely.
 	mc.items = func(string) []item.Item { return nil }
 	if o := ex.Do(context.Background(), Step{Items: []item.Item{it}})[0]; o.How != Refused || !strings.Contains(o.Error, "no longer") {
 		t.Fatalf("%+v", o)
@@ -194,12 +186,12 @@ func TestGuard(t *testing.T) {
 	cases := map[string]bool{
 		deep:                         true,
 		home:                         false,
-		filepath.Join(home, "a"):     false, // too close to home
+		filepath.Join(home, "a"):     false,
 		filepath.Join(home, "a/b"):   false,
-		link:                         false, // symlink
-		"/tmp":                       false, // outside home
+		link:                         false,
+		"/tmp":                       false,
 		"relative/path":              false,
-		filepath.Join(home, "a/b/x"): false, // missing
+		filepath.Join(home, "a/b/x"): false,
 	}
 	for p, ok := range cases {
 		if err := ex.guard(p); (err == nil) != ok {
@@ -233,32 +225,6 @@ func TestSafeFolderIsDeletedReviewFolderIsTrashed(t *testing.T) {
 	}
 }
 
-func TestFamilyBatchesSplitByWhatRemovalCosts(t *testing.T) {
-	mk := func(tool, id, action string, l item.Level) item.Item {
-		return item.Item{ID: tool + ":" + id, Source: tool, Level: l, Action: item.Action{Kind: item.Delegate},
-			Delegate: &item.Delegation{Tool: tool, ID: id, Action: action}}
-	}
-	steps := Plan([]item.Item{mk("fell", "a", "retire", item.Safe), mk("fell", "b", "strip", item.Review), mk("nodekill", "c", "", item.Safe),
-		mk("fell", "d", "retire", item.Review), mk("fell", "e", "strip", item.Safe), mk("nodekill", "f", "", item.Review)})
-	got := ""
-	for _, s := range steps {
-		got += fmt.Sprintf("%s:%d:%d ", s.Tool, s.Class, len(s.Items))
-	}
-	if got != "fell:0:1 fell:1:1 fell:2:2 nodekill:0:1 nodekill:1:1 " {
-		t.Fatal(got)
-	}
-	for _, c := range []struct {
-		mode  Mode
-		class Class
-		want  family.Mode
-	}{{Default, Rebuilds, family.Permanent}, {Default, Costly, family.Trash}, {Default, Retired, family.Trash},
-		{Permanent, Costly, family.Permanent}, {Permanent, Retired, family.Trash}, {DryRun, Retired, family.DryRun}} {
-		if m := c.mode.family(c.class); m != c.want {
-			t.Errorf("%+v: %v", c, m)
-		}
-	}
-}
-
 func TestCancelledContextActsOnNothing(t *testing.T) {
 	mc := newMachine(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -271,78 +237,12 @@ func TestCancelledContextActsOnNothing(t *testing.T) {
 	}
 }
 
-func TestPlanOrdersAndBatches(t *testing.T) {
+func TestPlanOrdersByPriority(t *testing.T) {
 	a := item.Item{ID: "a", Priority: 5, Action: item.Action{Kind: item.Command}}
 	b := item.Item{ID: "b", Priority: -1, Action: item.Action{Kind: item.Command}}
-	d1 := item.Item{ID: "d1", Action: item.Action{Kind: item.Delegate}, Delegate: &item.Delegation{Tool: "nodekill"}}
-	d2 := item.Item{ID: "d2", Action: item.Action{Kind: item.Delegate}, Delegate: &item.Delegation{Tool: "nodekill"}}
-	steps := Plan([]item.Item{a, d1, b, d2})
-	if len(steps) != 3 || steps[0].Items[0].ID != "b" || steps[1].Items[0].ID != "a" || steps[2].Tool != "nodekill" || len(steps[2].Items) != 2 {
+	steps := Plan([]item.Item{a, b})
+	if len(steps) != 2 || steps[0].Items[0].ID != "b" || steps[1].Items[0].ID != "a" {
 		t.Fatalf("%+v", steps)
-	}
-}
-
-// fakeTool answers apply with a fixed result and records the plan.
-func TestDelegateSendsOnlyIDsAndUserFlags(t *testing.T) {
-	var gotArgs []string
-	var gotPlan map[string]any
-	fam := &family.Family{Home: "/h", Run: func(_ context.Context, stdin []byte, argv ...string) ([]byte, int, error) {
-		gotArgs = argv
-		_ = json.Unmarshal(stdin, &gotPlan)
-		return []byte(`{"schema_version":1,"results":[{"id":"art-1","status":"done","estimated_bytes":500},{"id":"art-2","status":"refused","error":"changed since the scan"}]}`), 3, nil
-	}}
-	ex := &Executor{Mode: DryRun, Home: "/h", Family: fam, Free: func(string) int64 { return 0 },
-		Tools: map[string]family.Tool{"nodekill": {Name: "nodekill", Path: "/bin/nodekill", Contract: true}}}
-	mk := func(id string) item.Item {
-		return item.Item{ID: "nodekill:" + id, Name: id, Source: "nodekill", Level: item.Review, Action: item.Action{Kind: item.Delegate},
-			Delegate: &item.Delegation{Tool: "nodekill", ID: id, Fingerprint: "fp-" + id}}
-	}
-	outs := ex.Do(context.Background(), Step{Tool: "nodekill", Items: []item.Item{mk("art-1"), mk("art-2")}})
-	if strings.Join(gotArgs, " ") != "/bin/nodekill apply --plan - --json --dry-run" {
-		t.Fatalf("args %v", gotArgs)
-	}
-	if strings.Contains(strings.Join(gotArgs, " "), "--force") || strings.Contains(strings.Join(gotArgs, " "), "--unlock") {
-		t.Fatal("never pass override flags")
-	}
-	entries := gotPlan["items"].([]any)
-	first := entries[0].(map[string]any)
-	if len(first) != 2 || first["id"] != "art-1" || first["fingerprint"] != "fp-art-1" {
-		t.Fatalf("plan entry %v", first)
-	}
-	if outs[0].How != Delegated || outs[1].How != Refused || outs[1].Error == "" {
-		t.Fatalf("%+v", outs)
-	}
-}
-
-func TestDelegateWithoutContractIsRefused(t *testing.T) {
-	ex := &Executor{Home: "/h", Free: func(string) int64 { return 0 }, Tools: map[string]family.Tool{"flutterkill": {Name: "flutterkill"}}}
-	it := item.Item{ID: "x", Action: item.Action{Kind: item.Delegate}, Delegate: &item.Delegation{Tool: "flutterkill"}}
-	if o := ex.Do(context.Background(), Step{Tool: "flutterkill", Items: []item.Item{it}})[0]; o.How != Refused {
-		t.Fatalf("%+v", o)
-	}
-}
-
-func TestDelegatedTrashIsMarked(t *testing.T) {
-	var args []string
-	fam := &family.Family{Home: "/h", Run: func(_ context.Context, _ []byte, argv ...string) ([]byte, int, error) {
-		args = argv
-		return []byte(`{"schema_version":1,"results":[{"id":"t","status":"done","action":"trash","estimated_bytes":5},{"id":"c","status":"done","action":"command","estimated_bytes":7}]}`), 0, nil
-	}}
-	mk := func(id string) item.Item {
-		return item.Item{ID: "nodekill:" + id, Source: "nodekill", Level: item.Safe, Action: item.Action{Kind: item.Delegate},
-			Delegate: &item.Delegation{Tool: "nodekill", ID: id}}
-	}
-	for _, c := range []struct {
-		mode  Mode
-		class Class
-	}{{Default, Costly}, {Default, Rebuilds}, {Permanent, Costly}, {Permanent, Retired}} {
-		ex := &Executor{Mode: c.mode, Home: "/h", Family: fam, Free: func(string) int64 { return 0 },
-			Tools: map[string]family.Tool{"nodekill": {Name: "nodekill", Path: "/bin/nodekill", Contract: true}}}
-		outs := ex.Do(context.Background(), Step{Tool: "nodekill", Items: []item.Item{mk("t"), mk("c")}, Class: c.class})
-		inTrash := c.mode.toTrash(c.class)
-		if outs[0].InTrash != inTrash || outs[1].InTrash || slices.Contains(args, "--permanent") == inTrash {
-			t.Fatalf("%+v: %+v %v", c, outs, args)
-		}
 	}
 }
 
@@ -401,5 +301,41 @@ func TestCeilingIsCountedInFullUntilMeasured(t *testing.T) {
 		if o := (Outcome{How: how, Estimate: 1e9, Freed: -1, UpTo: true}); o.Counted() != 1e9 {
 			t.Fatalf("%s: %d", how, o.Counted())
 		}
+	}
+}
+
+func TestFailedCommandReportsPartialFree(t *testing.T) {
+	mc := newMachine(t)
+	ex := mc.executor(Default)
+	ex.Run = func(context.Context, []string, []string) error {
+		mc.free += 250e6
+		return fmt.Errorf("go: unlinkat dir: directory not empty")
+	}
+	o := ex.Do(context.Background(), Step{Items: []item.Item{mc.item("cmd")}})[0]
+	if o.How != Failed || o.Freed != 250e6 || !strings.Contains(o.Error, "freed 250.0 MB before failing") {
+		t.Fatalf("unexpected outcome: %+v", o)
+	}
+}
+
+func TestRetireAlwaysTrashesEvenInPermanentMode(t *testing.T) {
+	mc := newMachine(t)
+	wt := filepath.Join(mc.home, "dev", "repo-wt", "feat")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := mc.items
+	mc.items = func(home string) []item.Item {
+		out := base(home)
+		ret := item.Item{
+			ID: "wt", Source: "test", Kind: "git-worktree", Name: "repo · feat", Path: wt,
+			Bytes: 1e9, Frees: 1e9, Level: item.Review,
+			Action: item.Action{Kind: item.Retire, Retire: &item.RetireSpec{MainRepo: filepath.Join(home, "dev", "repo"), HeadSHA: "abc123"}},
+		}
+		ret.Seal()
+		return append(out, ret)
+	}
+	o := mc.executor(Permanent).Do(context.Background(), Step{Items: []item.Item{mc.item("wt")}})[0]
+	if o.How != Trashed || len(mc.trashed) != 1 || mc.trashed[0] != wt {
+		t.Fatalf("retire outcome=%+v trashed=%v", o, mc.trashed)
 	}
 }

@@ -72,6 +72,28 @@ func scanLinux(ctx context.Context, env *Env) Result {
 			r.Items = append(r.Items, it)
 		}
 	}
+	if _, err := env.LookPath("dnf"); err == nil {
+		if it, ok := build(env, spec{source: "system", category: item.System, kind: "dnf-cache", name: "dnf package cache",
+			path: "/var/cache/dnf", explain: "Metadata and RPM packages cached by dnf."}); ok {
+			sudo(&it, "dnf", "clean", "all")
+			r.Items = append(r.Items, it)
+		}
+	}
+	if nixGC, err := env.LookPath("nix-collect-garbage"); err == nil && isDir("/nix/store") {
+		it, _ := build(env, spec{
+			source: "system", category: item.System, kind: "nix-gc",
+			name:  "Nix unreachable store paths",
+			argv:  []string{nixGC},
+			level: item.Review, upTo: true,
+			explain: "Unreferenced packages in /nix/store that no active profile or GC root needs.",
+			regen:   "nix build / nix shell (network or local build)",
+		})
+		it.Bytes, it.Frees = -1, -1
+		if ps := env.AnyRunning("nix", "nix-build", "nix-shell"); len(ps) > 0 {
+			it.Add("nix_running", item.Live, "Nix is running")
+		}
+		r.Items = append(r.Items, it)
+	}
 	return r
 }
 

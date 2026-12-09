@@ -1,6 +1,6 @@
 package module
 
-// All lists the built-in modules for this OS, in display order.
+// All lists every native built-in module for this OS, in display order.
 func All() []Module {
-	return append(platform(), Go(), Packages(), HuggingFace(), Docker(), Android(), Agents())
+	return append(platform(), Go(), Node(), Python(), Rust(), Flutter(), Android(), Polyglot(), Docker(), Worktrees(), Agents())
 }

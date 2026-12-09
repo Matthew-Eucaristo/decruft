@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
+	"github.com/Matthew-Eucaristo/decruft/internal/workspace"
 )
 
 // fakeEnv answers commands from a table and finds tools named in it.
@@ -269,7 +270,7 @@ func TestPackagesPipDisabledIsQuiet(t *testing.T) {
 	env.Output = func(context.Context, []string, ...string) ([]byte, error) {
 		return nil, errors.New("pip3: ERROR: pip cache commands can not function since cache is disabled.")
 	}
-	if r := scanPackages(context.Background(), env); len(r.Items)+len(r.Warnings) != 0 {
+	if r := scanPython(context.Background(), env); len(r.Items)+len(r.Warnings) != 0 {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -283,7 +284,13 @@ func TestAndroid(t *testing.T) {
 	mkdir(t, sdk, "ndk", "27.0.1")
 	mkdir(t, sdk, "system-images", "android-35", "google_apis", "arm64-v8a")
 	mkdir(t, env.Home, ".android", "avd", "Pixel_9.avd")
-	mkdir(t, env.Home, ".gradle", "caches")
+	mkdir(t, env.Home, ".gradle", "caches", "9.5.0")
+	mkdir(t, env.Home, ".gradle", "caches", "8.10.2")
+	mkdir(t, env.Home, ".gradle", "caches", "modules-2")
+	env.Workspace = &workspace.Index{
+		GradleVersions: map[string][]string{"9.5.0": {"shop-app"}},
+		NDKVersions:    map[string][]string{},
+	}
 	r := scanAndroid(context.Background(), env)
 	kinds := map[string]item.Item{}
 	for _, it := range r.Items {
@@ -296,8 +303,14 @@ func TestAndroid(t *testing.T) {
 			t.Fatalf("%s: %+v", name, it)
 		}
 	}
-	if g := kinds["Gradle caches"]; g.Selectable() || g.Action.Kind != item.None {
-		t.Fatalf("Gradle has no official prune: %+v", g)
+	if g := kinds["Gradle 9.5.0 cache"]; g.Level != item.Review || !strings.Contains(g.Reasons[0].Detail, "shop-app") {
+		t.Fatalf("used Gradle version should be Review naming shop-app: %+v", g)
+	}
+	if g := kinds["Gradle 8.10.2 cache"]; g.Level != item.Safe {
+		t.Fatalf("orphaned Gradle version should be Safe: %+v", g)
+	}
+	if g := kinds["Gradle dependency cache"]; g.Level != item.Review {
+		t.Fatalf("Gradle modules-2 should be Review: %+v", g)
 	}
 	// With sdkmanager installed, packages go through it.
 	tool := mkdir(t, sdk, "cmdline-tools", "latest", "bin")
@@ -427,13 +440,13 @@ func TestUvCacheIsLiveWhileUvRuns(t *testing.T) {
 		return "", errors.New("no")
 	}
 	env.Output = func(context.Context, []string, ...string) ([]byte, error) { return []byte(dir + "\n"), nil }
-	it := scanPackages(context.Background(), env).Items[0]
+	it := scanPython(context.Background(), env).Items[0]
 	if it.Level != item.Safe || !slices.Contains(it.Action.Env, "UV_LOCK_TIMEOUT=10") {
 		t.Fatalf("idle uv: %+v", it)
 	}
 	for _, name := range []string{"uv", "uvx"} {
 		env.Running = func(n string) bool { return n == name }
-		if it := scanPackages(context.Background(), env).Items[0]; it.Level != item.Live || !it.Has("uv_running") {
+		if it := scanPython(context.Background(), env).Items[0]; it.Level != item.Live || !it.Has("uv_running") {
 			t.Fatalf("%s running: %+v", name, it)
 		}
 	}

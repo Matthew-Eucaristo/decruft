@@ -1,12 +1,11 @@
 // Package report prints a scan as a table or JSON, and a run as a receipt
-// that keeps "deleted", "moved to the Trash", "freed now" and "delegated" apart.
+// that keeps "deleted", "moved to the Trash" and "freed now" apart.
 package report
 
 import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -19,18 +18,16 @@ import (
 	"github.com/Matthew-Eucaristo/decruft/internal/trash"
 )
 
-// Scan is everything a scan found.
 type Scan struct {
 	Disk     disk.Info
 	Sources  []inventory.Source
 	Items    []item.Item
 	Warnings []string
-	Dupes    int // items hidden because another source owns the same bytes
+	Dupes    int
 	Home     string
 	Version  string
 }
 
-// Total sums what items free, overall and for the allowed ones.
 func Total(items []item.Item) (all, allowed, safe int64) {
 	for _, it := range items {
 		n := max(it.Size(), 0)
@@ -45,7 +42,6 @@ func Total(items []item.Item) (all, allowed, safe int64) {
 	return
 }
 
-// What is how an item would be removed, in one line.
 func What(it *item.Item) string {
 	switch it.Action.Kind {
 	case item.Command:
@@ -55,8 +51,8 @@ func What(it *item.Item) string {
 			return "moves the folder to the " + trash.Name
 		}
 		return "deletes the folder"
-	case item.Delegate:
-		return it.Delegate.Text
+	case item.Retire:
+		return "saves rescue bundle, moves to the " + trash.Name + ", prunes git"
 	case item.Manual:
 		if len(it.Action.Argv) > 0 {
 			return "run yourself: " + it.Action.Display()
@@ -66,7 +62,6 @@ func What(it *item.Item) string {
 	return it.Action.How
 }
 
-// Why is the evidence behind an item's level and its note, in one line.
 func Why(it *item.Item) string {
 	var why []string
 	for _, r := range it.Reasons {
@@ -78,7 +73,6 @@ func Why(it *item.Item) string {
 	return strings.Join(why, " · ")
 }
 
-// List prints a readable table, grouped by category, largest first.
 func List(w io.Writer, s Scan) {
 	tilde := func(p string) string { return format.Tilde(p, s.Home) }
 	fmt.Fprintf(w, "decruft %s · %s\n", s.Version, DiskLine(s.Disk))
@@ -118,17 +112,8 @@ func List(w io.Writer, s Scan) {
 	if len(s.Items) == 0 {
 		fmt.Fprintln(w, "\nNothing to clean.")
 	}
-	var bits []string
-	for _, src := range s.Sources {
-		if src.Family && src.Status == inventory.Done {
-			bits = append(bits, src.Name+" "+src.Version)
-		}
-	}
-	if len(bits) > 0 {
-		fmt.Fprintf(w, "\nFamily tools: %s\n", strings.Join(bits, ", "))
-	}
 	if s.Dupes > 0 {
-		fmt.Fprintln(w, inventory.DedupeNote(s.Dupes))
+		fmt.Fprintln(w, "\n"+inventory.DedupeNote(s.Dupes))
 	}
 	for _, warn := range s.Warnings {
 		fmt.Fprintln(w, "warning: "+tildeAll(warn, s.Home))
@@ -137,7 +122,6 @@ func List(w io.Writer, s Scan) {
 
 func tildeAll(s, home string) string { return format.TildeAll(s, home) }
 
-// DiskLine is the volume, its free space and its size.
 func DiskLine(d disk.Info) string {
 	if d.Total <= 0 {
 		return d.Name
@@ -145,8 +129,6 @@ func DiskLine(d disk.Info) string {
 	return fmt.Sprintf("%s: %s free of %s", d.Name, format.Bytes(d.Free), format.Bytes(d.Total))
 }
 
-// Hidden explains what Settings does not: purgeable space, snapshots, swap,
-// simulator runtimes counted as System Data, and the Trash.
 func Hidden(d disk.Info, items []item.Item) []string {
 	var out []string
 	if d.Purgeable > 0 {
@@ -181,7 +163,6 @@ func Hidden(d disk.Info, items []item.Item) []string {
 	return out
 }
 
-// Doc is the --json document.
 type Doc struct {
 	Schema      int                `json:"schema_version"`
 	Tool        map[string]string  `json:"tool"`
@@ -193,7 +174,6 @@ type Doc struct {
 	Items       []item.Item        `json:"items"`
 }
 
-// JSON prints the scan with every home path written as "~/…".
 func JSON(w io.Writer, s Scan) error {
 	all, allowed, safe := Total(s.Items)
 	items := make([]item.Item, len(s.Items))
@@ -203,15 +183,15 @@ func JSON(w io.Writer, s Scan) error {
 		for j, a := range it.Action.Argv {
 			it.Action.Argv[j] = tildeAll(a, s.Home)
 		}
+		if it.Action.Retire != nil {
+			r := *it.Action.Retire
+			r.MainRepo = format.Tilde(r.MainRepo, s.Home)
+			it.Action.Retire = &r
+		}
 		it.Action.How, it.Note, it.Explain = tildeAll(it.Action.How, s.Home), tildeAll(it.Note, s.Home), tildeAll(it.Explain, s.Home)
 		it.Reasons = append([]item.Reason(nil), it.Reasons...)
 		for j := range it.Reasons {
 			it.Reasons[j].Detail = tildeAll(it.Reasons[j].Detail, s.Home)
-		}
-		if it.Delegate != nil {
-			d := *it.Delegate
-			d.Text = tildeAll(d.Text, s.Home)
-			it.Delegate = &d
 		}
 		items[i] = it
 	}
@@ -234,26 +214,20 @@ func JSON(w io.Writer, s Scan) error {
 	})
 }
 
-// Receipt sums a run.
 type Receipt struct {
-	Before, After int64 // free space, -1 unknown
+	Before, After int64
 	Took          time.Duration
 	Outcomes      []act.Outcome
 	Regrows       bool
 }
 
-// Bucket is one line of the receipt.
 type Bucket struct {
 	Bytes int64
 	Items int
 	What  []string
-	// InTrash is the part of Bytes that went to the Trash (delegated items).
-	InTrash int64
 }
 
-// Buckets sorts outcomes by how they freed space.
-func (r Receipt) Buckets() (trashed, deleted, freed, delegated, dry Bucket, refused, failed, claimed []act.Outcome) {
-	tools := map[string]int{}
+func (r Receipt) Buckets() (trashed, deleted, freed, dry Bucket, refused, failed, claimed []act.Outcome) {
 	cmds := map[string]bool{}
 	for _, o := range r.Outcomes {
 		switch o.How {
@@ -273,13 +247,6 @@ func (r Receipt) Buckets() (trashed, deleted, freed, delegated, dry Bucket, refu
 			if o.Claimed {
 				claimed = append(claimed, o)
 			}
-		case act.Delegated:
-			delegated.Bytes += o.Estimate
-			delegated.Items++
-			if o.InTrash {
-				delegated.InTrash += o.Estimate
-			}
-			tools[o.Source]++
 		case act.Dry:
 			dry.Bytes += o.Estimate
 			dry.Items++
@@ -289,18 +256,9 @@ func (r Receipt) Buckets() (trashed, deleted, freed, delegated, dry Bucket, refu
 			failed = append(failed, o)
 		}
 	}
-	names := make([]string, 0, len(tools))
-	for t := range tools {
-		names = append(names, t)
-	}
-	sort.Strings(names)
-	for _, t := range names {
-		delegated.What = append(delegated.What, fmt.Sprintf("%s ×%d", t, tools[t]))
-	}
 	return
 }
 
-// shortCommand drops the executable's folder: /opt/homebrew/bin/go → go.
 func shortCommand(s string) string {
 	f := strings.Fields(s)
 	if len(f) == 0 {
@@ -315,9 +273,8 @@ func shortCommand(s string) string {
 	return strings.Join(f, " ")
 }
 
-// Lines renders the receipt as plain lines (the TUI styles them itself).
 func (r Receipt) Lines() []string {
-	trashed, deleted, freed, delegated, dry, refused, failed, claimed := r.Buckets()
+	trashed, deleted, freed, dry, refused, failed, claimed := r.Buckets()
 	var out []string
 	row := func(mark, label string, b Bucket, note string) {
 		out = append(out, fmt.Sprintf("%s %-20s %9s  %3d item(s)  %s", mark, label, format.Bytes(b.Bytes), b.Items, note))
@@ -338,13 +295,6 @@ func (r Receipt) Lines() []string {
 		}
 		row("✓", "Freed now", freed, strings.Join(what, " · "))
 	}
-	if delegated.Items > 0 {
-		note := strings.Join(delegated.What, " · ") + " (each tool's own rules)"
-		if delegated.InTrash > 0 {
-			note += "; " + format.Bytes(delegated.InTrash) + " of it went to the " + trash.Name
-		}
-		row("✓", "Delegated", delegated, note)
-	}
 	for _, o := range claimed {
 		out = append(out, fmt.Sprintf("⚠ %-20s %9s  %s reported success, but free space did not grow by that much (yet)", "Claimed, not freed", format.Bytes(o.Estimate), shortCommand(o.What)))
 	}
@@ -356,8 +306,8 @@ func (r Receipt) Lines() []string {
 	}
 	if r.Before >= 0 && r.After >= 0 && dry.Items == 0 && len(r.Outcomes) > 0 {
 		line := fmt.Sprintf("  Free space  %s → %s   %s measured", format.Bytes(r.Before), format.Bytes(r.After), Signed(r.After-r.Before))
-		if n := trashed.Bytes + delegated.InTrash; n > 0 {
-			line += fmt.Sprintf(" · about %s more when you empty the %s", format.Bytes(n), trash.Name)
+		if trashed.Bytes > 0 {
+			line += fmt.Sprintf(" · about %s more when you empty the %s", format.Bytes(trashed.Bytes), trash.Name)
 		}
 		out = append(out, line)
 	}
@@ -367,7 +317,6 @@ func (r Receipt) Lines() []string {
 	return out
 }
 
-// Print writes the receipt.
 func (r Receipt) Print(w io.Writer) {
 	if len(r.Outcomes) == 0 {
 		return
@@ -378,7 +327,6 @@ func (r Receipt) Print(w io.Writer) {
 	}
 }
 
-// Signed formats a change in bytes with its sign.
 func Signed(n int64) string {
 	switch {
 	case n > 0:

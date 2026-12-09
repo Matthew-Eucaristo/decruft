@@ -50,8 +50,6 @@ jobs:
           check-latest: true
       - run: go build .
       - run: go test ./...
-  # The AUR packages of the whole family, built and installed with makepkg on
-  # Arch (Omarchy's base), then decruft run natively with them.
   arch:
     runs-on: ubuntu-latest
     container: archlinux:latest
@@ -62,10 +60,6 @@ jobs:
       - name: makepkg
         run: |
           useradd -m builder && echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-          for t in fell rustkill nodekill flutterkill; do
-            sudo -u builder git clone -q --depth 1 "https://github.com/Matthew-Eucaristo/$t" "/home/builder/$t"
-            (cd "/home/builder/$t/packaging/aur" && sudo -u builder makepkg --syncdeps --install --noconfirm)
-          done
           install -d -o builder /home/builder/pkg && install -o builder packaging/aur/PKGBUILD /home/builder/pkg/
           cd /home/builder/pkg && sudo -u builder makepkg --syncdeps --install --noconfirm
           chown -R builder "$GITHUB_WORKSPACE"
@@ -76,7 +70,7 @@ jobs:
           mkdir -p ~/dev/app/node_modules/next && echo '{"dependencies":{"next":"16"}}' > ~/dev/app/package.json
           echo '{}' > ~/dev/app/package-lock.json && echo x > ~/dev/app/node_modules/next/index.js
           decruft --list | tee list.txt
-          grep -q 'Family tools: fell' list.txt && grep -q 'node_modules' list.txt
+          grep -q 'node_modules' list.txt
           decruft --yes --dry-run
           test -f ~/dev/app/node_modules/next/index.js
           go run . --list

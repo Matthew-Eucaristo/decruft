@@ -3,13 +3,13 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
+	"github.com/Matthew-Eucaristo/decruft/internal/procs"
 )
 
-// Go: the build cache and the module cache, located with `go env` and
-// removed with `go clean`, which knows the module cache is read-only.
 func Go() Module {
 	return Module{ID: "go", Name: "Go", Scan: scanGo}
 }
@@ -30,6 +30,21 @@ func scanGo(ctx context.Context, env *Env) Result {
 		r.Warnings = append(r.Warnings, "go env: unreadable output; Go caches skipped")
 		return r
 	}
+
+	goActive := env.AnyRunning("go", "compile", "link", "vet", "cgo", "gopls", "dlv", "test2json")
+	if len(goActive) == 0 && env.Procs != nil {
+		if vars.GOCACHE != "" {
+			goActive = append(goActive, env.Procs.Inside(vars.GOCACHE)...)
+		}
+		if vars.GOMODCACHE != "" {
+			goActive = append(goActive, env.Procs.Inside(vars.GOMODCACHE)...)
+		}
+	}
+	goLiveDetail := ""
+	if len(goActive) > 0 {
+		goLiveDetail = "Go toolchain process running (" + procs.FormatList(goActive, 3) + "); cleaning mid-build races with writes and fails with directory-not-empty"
+	}
+
 	if vars.GOCACHE != "" && vars.GOCACHE != "off" {
 		if it, ok := build(env, spec{
 			source: "go", category: item.Go, kind: "go-build-cache", name: "Go build cache", path: vars.GOCACHE,
@@ -37,6 +52,9 @@ func scanGo(ctx context.Context, env *Env) Result {
 			explain: "Compiled packages and test results that go build and go test reuse (includes -testcache).",
 			regen:   "the next go build (slower once)", regrows: true,
 		}); ok {
+			if goLiveDetail != "" {
+				it.Add("go_running", item.Live, goLiveDetail)
+			}
 			r.Items = append(r.Items, it)
 		}
 	}
@@ -47,14 +65,18 @@ func scanGo(ctx context.Context, env *Env) Result {
 			explain: "Downloaded module sources. Every project re-downloads what it needs.",
 			regen:   "go mod download, or the next build (network)", regrows: true,
 		}); ok {
-			if strings.HasPrefix(vars.GOMODCACHE, env.Home) && strings.Contains(vars.GOMODCACHE, "/pkg/mod") {
+			if strings.HasPrefix(vars.GOMODCACHE, env.Home) && strings.Contains(filepath.ToSlash(vars.GOMODCACHE), "/pkg/mod") {
 				it.Note = joinNote(it.Note, "installed tools in ~/go/bin are kept")
+			}
+			if goLiveDetail != "" {
+				it.Add("go_running", item.Live, goLiveDetail)
 			}
 			r.Items = append(r.Items, it)
 		}
 	}
 	if lint, err := env.LookPath("golangci-lint"); err == nil {
 		if out, err := env.Output(ctx, nil, lint, "cache", "status"); err == nil {
+			lintActive := env.AnyRunning("golangci-lint")
 			for _, l := range strings.Split(string(out), "\n") {
 				if dir, ok := strings.CutPrefix(strings.TrimSpace(l), "Dir: "); ok {
 					if it, ok := build(env, spec{
@@ -63,11 +85,45 @@ func scanGo(ctx context.Context, env *Env) Result {
 						explain: "Analysis results golangci-lint reuses between runs.",
 						regen:   "the next golangci-lint run", regrows: true,
 					}); ok {
+						if len(lintActive) > 0 {
+							it.Add("golangci_lint_running", item.Live, "golangci-lint is running ("+procs.FormatList(lintActive, 2)+")")
+						}
 						r.Items = append(r.Items, it)
 					}
 				}
 			}
 		}
 	}
+	if goplsCache := userCacheDir(env, "gopls"); isDir(goplsCache) {
+		if it, ok := build(env, spec{
+			source: "go", category: item.Go, kind: "gopls-cache", name: "gopls analysis cache", path: goplsCache,
+			explain: "Persistent file-backed analysis cache for the Go language server (gopls).",
+			regen:   "gopls rebuilds it automatically on next editor session", regrows: true,
+		}); ok {
+			if ps := env.AnyRunning("gopls"); len(ps) > 0 {
+				it.Add("gopls_running", item.Live, "gopls is running ("+procs.FormatList(ps, 2)+") and holds this cache")
+			}
+			r.Items = append(r.Items, it)
+		}
+	}
 	return r
+}
+
+func userCacheDir(env *Env, parts ...string) string {
+	var base string
+	switch env.OS {
+	case "darwin":
+		base = filepath.Join(env.Home, "Library", "Caches")
+	case "windows":
+		base = env.Getenv("LOCALAPPDATA")
+		if base == "" {
+			base = filepath.Join(env.Home, "AppData", "Local")
+		}
+	default:
+		base = env.Getenv("XDG_CACHE_HOME")
+		if base == "" {
+			base = filepath.Join(env.Home, ".cache")
+		}
+	}
+	return filepath.Join(append([]string{base}, parts...)...)
 }

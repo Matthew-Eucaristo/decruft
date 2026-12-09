@@ -5,7 +5,6 @@ package ui
 
 import (
 	"context"
-	"os/exec"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/Matthew-Eucaristo/decruft/internal/act"
 	"github.com/Matthew-Eucaristo/decruft/internal/disk"
-	"github.com/Matthew-Eucaristo/decruft/internal/family"
 	"github.com/Matthew-Eucaristo/decruft/internal/inventory"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 	"github.com/Matthew-Eucaristo/decruft/internal/report"
@@ -136,8 +134,7 @@ type (
 		outs          []act.Outcome
 		before, after int64
 	}
-	frameMsg   struct{}
-	handoffMsg struct{ err error }
+	frameMsg struct{}
 )
 
 func (m *Model) Init() tea.Cmd {
@@ -265,8 +262,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, frame()
 	case stepMsg:
 		return m, m.stepDone(msg)
-	case handoffMsg:
-		return m, m.startScan()
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	}
@@ -282,7 +277,7 @@ func (m *Model) plan() (run, refuse []item.Item) {
 		if !m.selected[it.ID] || m.status[it.ID] == done {
 			continue
 		}
-		if it.Selectable() && (it.Action.Kind != item.Delegate || m.toolReady(it.Delegate.Tool)) {
+		if it.Selectable() {
 			run = append(run, it)
 		} else {
 			refuse = append(refuse, it)
@@ -291,29 +286,12 @@ func (m *Model) plan() (run, refuse []item.Item) {
 	return
 }
 
-func (m *Model) toolReady(name string) bool {
-	for _, s := range m.sources {
-		if s.Name == name && s.Tool != nil && s.Tool.Contract {
-			return true
-		}
-	}
-	return false
-}
-
 func (m *Model) startRun() tea.Cmd {
 	run, _ := m.plan()
 	if len(run) == 0 {
 		return nil
 	}
-	// The executor gets its own copy of the tools, so a scan finishing
-	// meanwhile never touches what a running step reads.
 	m.exec = *m.opts.Exec
-	m.exec.Tools = map[string]family.Tool{}
-	for _, s := range m.sources {
-		if s.Tool != nil {
-			m.exec.Tools[s.Name] = *s.Tool
-		}
-	}
 	m.steps, m.stepAt = act.Plan(run), 0
 	for _, it := range run {
 		m.status[it.ID] = queued
@@ -390,24 +368,4 @@ func (m *Model) finishRun() tea.Cmd {
 		m.anim.vals["free"] = &sval{pos: float64(m.rcpt.Before), target: float64(m.rcpt.Before)}
 	}
 	return m.animate()
-}
-
-// handoff opens a family tool without a contract in the terminal; decruft
-// rescans when it exits.
-func (m *Model) handoff(it *item.Item) tea.Cmd {
-	for _, s := range m.sources {
-		if s.Name != it.Source || s.Tool == nil {
-			continue
-		}
-		args := []string{}
-		if m.opts.Exec.Mode == act.DryRun {
-			args = append(args, "--dry-run")
-		}
-		args = append(args, s.Tool.Roots...)
-		if len(args) > 0 && s.Name == "flutterkill" && len(s.Tool.Roots) > 1 {
-			args = args[:len(args)-len(s.Tool.Roots)+1]
-		}
-		return tea.ExecProcess(exec.Command(s.Tool.Path, args...), func(err error) tea.Msg { return handoffMsg{err} })
-	}
-	return nil
 }

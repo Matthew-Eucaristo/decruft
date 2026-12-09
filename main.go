@@ -1,6 +1,6 @@
-// Command decruft shows everything a developer's machine accumulates, explains
-// what macOS hides, and frees space only through each tool's official
-// command or the family's own cleaners. Run `decruft -h` for usage.
+// Command decruft shows everything a developer's machine accumulates across
+// languages, frameworks, SDKs, caches, containers and worktrees, and reclaims
+// it safely on macOS, Linux and Windows. Run `decruft -h` for usage.
 package main
 
 import (
@@ -21,7 +21,6 @@ import (
 
 	"github.com/Matthew-Eucaristo/decruft/internal/act"
 	"github.com/Matthew-Eucaristo/decruft/internal/disk"
-	"github.com/Matthew-Eucaristo/decruft/internal/family"
 	"github.com/Matthew-Eucaristo/decruft/internal/format"
 	"github.com/Matthew-Eucaristo/decruft/internal/inventory"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
@@ -30,24 +29,22 @@ import (
 	"github.com/Matthew-Eucaristo/decruft/internal/ui"
 )
 
-var version = "" // set by -ldflags at release time
+var version = ""
 
 const usage = `decruft - see and reclaim what a developer's machine accumulates.
 
 Usage:
-  decruft [flags] [root...]     roots are passed to fell, rustkill, nodekill and
-                                flutterkill (default: their own, ~/dev)
+  decruft [flags] [root...]     project roots to scan (default: ~/dev or common dev folders)
 
 Interactive by default. Safe folders, which their tools rebuild, are deleted;
 review folders go to the Trash unless --permanent, and a retired worktree
-always does, with fell's rescue bundle. Caches are removed by their own tool's
-official command; family items are handed back to fell, rustkill, nodekill or
-flutterkill. --list, --json and --dry-run never change anything.
+always does, with a git rescue bundle. Caches use each tool's official command
+when available. Live processes are detected so active builds and caches are
+never touched. --list, --json and --dry-run never change anything.
 
 Flags:
 `
 
-// Exit codes, shared with the family.
 const (
 	exitUsage   = 2
 	exitRefused = 3
@@ -74,10 +71,8 @@ func main() {
 
 var errUsage = errors.New("usage")
 
-// deps are the machine decruft talks to; tests replace them.
 type deps struct {
 	env    *module.Env
-	fam    *family.Family
 	run    func(ctx context.Context, extra []string, argv []string) error
 	free   func(string) int64
 	disk   func(ctx context.Context, home string) disk.Info
@@ -89,7 +84,6 @@ func systemDeps() deps {
 	env := module.System()
 	return deps{
 		env:    env,
-		fam:    &family.Family{Run: family.Exec, LookPath: env.LookPath, Home: env.Home},
 		run:    act.RunCommand,
 		free:   disk.Free,
 		disk:   disk.Read,
@@ -110,8 +104,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 		permanent = flags.Bool("permanent", false, "also delete review folders instead of moving them to the Trash (retired worktrees still go there)")
 		jsonOut   = flags.Bool("json", false, "print the scan as JSON and exit (never changes anything)")
 		list      = flags.Bool("list", false, "print the scan as a table and exit (default when not a terminal)")
-		yes       = flags.Bool("yes", false, "non-interactive: clean every safe item (review items are never included)")
-		noFamily  = flags.Bool("no-family", false, "skip fell, rustkill, nodekill and flutterkill")
+		yes       = flags.Bool("yes", false, "non-interactive: clean every safe item (review and live items are never included)")
 		showVer   = flags.Bool("version", false, "print version")
 	)
 	flags.Usage = func() {
@@ -144,8 +137,8 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 		roots = append(roots, abs)
 	}
 
-	d.env.Roots = roots // read-only project lookups in modules (which NDK a project uses)
-	scanner := &inventory.Scanner{Env: d.env, Family: d.fam, Modules: d.modset, Roots: roots, NoFamily: *noFamily}
+	d.env.Roots = roots
+	scanner := &inventory.Scanner{Env: d.env, Modules: d.modset, Roots: roots}
 	mode := act.Default
 	switch {
 	case *dryRun:
@@ -153,8 +146,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 	case *permanent:
 		mode = act.Permanent
 	}
-	exec := &act.Executor{Mode: mode, Home: d.env.Home, Env: d.env, Modules: d.modset, Family: d.fam,
-		Tools: map[string]family.Tool{}, Run: d.run, Free: d.free}
+	exec := &act.Executor{Mode: mode, Home: d.env.Home, Env: d.env, Modules: d.modset, Run: d.run, Free: d.free}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -173,7 +165,6 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 
 	m := ui.New(ui.Options{Scanner: scanner, Exec: exec, Home: d.env.Home, Version: buildVersion(), Disk: d.disk})
 	_, err := tea.NewProgram(m).Run()
-	// The receipt stays in the terminal after the full-screen view closes.
 	m.Receipt().Print(stdout)
 	return err
 }
@@ -184,16 +175,9 @@ func collect(ctx context.Context, sc *inventory.Scanner, d deps) report.Scan {
 		Home: d.env.Home, Version: buildVersion()}
 }
 
-// cleanSafe removes every safe item without asking, one step at a time.
-// Cancelling (ctrl+c) stops before the next step.
 func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.Executor, d deps) error {
 	start := time.Now()
-	sources, items, warns, _ := sc.Collect(ctx)
-	for _, s := range sources {
-		if s.Tool != nil {
-			ex.Tools[s.Name] = *s.Tool
-		}
-	}
+	_, items, warns, _ := sc.Collect(ctx)
 	for _, warn := range warns {
 		fmt.Fprintln(w, "warning: "+warn)
 	}
@@ -220,7 +204,7 @@ func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.
 	r.After, r.Took = d.free(d.env.Home), time.Since(start)
 	fmt.Fprintln(w)
 	r.Print(w)
-	_, _, _, _, _, refused, failed, _ := r.Buckets()
+	_, _, _, _, refused, failed, _ := r.Buckets()
 	switch {
 	case len(failed) > 0:
 		return exitError{exitPartial}

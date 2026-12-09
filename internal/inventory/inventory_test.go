@@ -8,13 +8,8 @@ import (
 	"github.com/Matthew-Eucaristo/decruft/internal/module"
 )
 
-func builtin(id, path string, kind item.Kind) item.Item {
-	return item.Item{ID: id, Source: "xcode", Kind: id, Path: path, Bytes: 10, Frees: 10, Level: item.Safe, Action: item.Action{Kind: kind}}
-}
-
-func delegated(tool, id, path string) item.Item {
-	return item.Item{ID: tool + ":" + id, Source: tool, Kind: id, Path: path, Bytes: 10, Frees: 10, Level: item.Safe,
-		Action: item.Action{Kind: item.Delegate}, Delegate: &item.Delegation{Tool: tool, ID: id}}
+func mkItem(source, id, path string, cat item.Category, kind item.Kind) item.Item {
+	return item.Item{ID: id, Source: source, Category: cat, Kind: id, Path: path, Bytes: 10, Frees: 10, Level: item.Safe, Action: item.Action{Kind: kind}}
 }
 
 func ids(items []item.Item) map[string]bool {
@@ -26,23 +21,23 @@ func ids(items []item.Item) map[string]bool {
 }
 
 func TestDedupe(t *testing.T) {
+	dirtyWT := mkItem("worktrees", "dirty-wt", "/h/dev/app/.worktrees/dirty", item.Worktrees, item.Manual)
+	dirtyWT.Level = item.Protected
 	items := []item.Item{
-		builtin("dd", "/h/Library/Developer/Xcode/DerivedData/App-x", item.Folder),
-		delegated("flutterkill", "xcode-derived-data", "/h/Library/Developer/Xcode/DerivedData"), // contains a built-in: dropped
-		delegated("fell", "wt", "/h/dev/app/.claude/worktrees/a"),
-		delegated("nodekill", "nm", "/h/dev/app/.claude/worktrees/a/node_modules"), // inside fell's worktree: dropped
-		builtin("gradle", "/h/.gradle/caches", item.Manual),                        // explained in words only: loses to a tool that acts
-		builtin("history", "/h/.claude", item.None),
-		delegated("rustkill", "target", "/h/.claude/worktrees/x/target"), // inside an info item: kept
-		delegated("flutterkill", "gradle-caches", "/h/.gradle/caches"),
-		builtin("simctl-unavailable", "", item.Command),
-		delegated("flutterkill", "simulators-unavailable", ""), // the same thing without a path
-		delegated("nodekill", "same", "/h/x"),
-		delegated("flutterkill", "same", "/h/x"), // same path, two tools: the first in family order wins
+		mkItem("worktrees", "wt", "/h/dev/app/.claude/worktrees/a", item.Worktrees, item.Retire),
+		mkItem("node", "nm", "/h/dev/app/.claude/worktrees/a/node_modules", item.Node, item.Folder),
+		dirtyWT,
+		mkItem("node", "dirty-dist", "/h/dev/app/.worktrees/dirty/dist", item.Node, item.Folder),
+		mkItem("agents", "history", "/h/.claude", item.Agents, item.None),
+		mkItem("rust", "target", "/h/.claude/worktrees/x/target", item.Rust, item.Folder),
+		mkItem("polyglot", "gradle-outer", "/h/.gradle/caches", item.Android, item.None),
+		mkItem("android", "gradle-9", "/h/.gradle/caches/9.5.0", item.Android, item.Folder),
+		mkItem("node", "tauri-target", "/h/dev/desk/src-tauri/target", item.Node, item.Folder),
+		mkItem("rust", "cargo-target", "/h/dev/desk/src-tauri/target", item.Rust, item.Folder),
 	}
 	out, dropped := Dedupe(items)
 	got := ids(out)
-	want := []string{"dd", "fell:wt", "flutterkill:gradle-caches", "history", "rustkill:target", "simctl-unavailable", "nodekill:same"}
+	want := []string{"wt", "dirty-wt", "history", "target", "gradle-9", "cargo-target"}
 	for _, id := range want {
 		if !got[id] {
 			t.Errorf("missing %s", id)
@@ -54,7 +49,10 @@ func TestDedupe(t *testing.T) {
 }
 
 func TestDedupeKeepsSameSourceSiblings(t *testing.T) {
-	items := []item.Item{builtin("a", "/h/a", item.Folder), builtin("b", "/h/a/b", item.Folder)}
+	items := []item.Item{
+		mkItem("xcode", "a", "/h/a", item.Xcode, item.Folder),
+		mkItem("xcode", "b", "/h/a/b", item.Xcode, item.Folder),
+	}
 	if out, _ := Dedupe(items); len(out) != 2 {
 		t.Fatal("one module's own items are never deduplicated against each other")
 	}
@@ -72,45 +70,9 @@ func TestCollectSurvivesAPanickingModule(t *testing.T) {
 	good := module.Module{ID: "good", Scan: func(context.Context, *module.Env) module.Result {
 		return module.Result{Items: []item.Item{{ID: "g", Bytes: 1, Level: item.Safe}}}
 	}}
-	s := &Scanner{Env: &module.Env{}, Modules: []module.Module{bad, good}, NoFamily: true}
+	s := &Scanner{Env: &module.Env{}, Modules: []module.Module{bad, good}}
 	_, items, warns, _ := s.Collect(context.Background())
 	if len(items) != 1 || len(warns) != 1 || items[0].Fingerprint == "" {
 		t.Fatalf("items %+v warns %v", items, warns)
-	}
-}
-
-// nodekill reports a Tauri app's src-tauri/target (tauri-target) and
-// rustkill reports the same folder as a Cargo target: one item is shown, and
-// it is rustkill's, whatever order the tools finished in and whatever level
-// each gave it (rustkill sees cargo's build lock, nodekill does not).
-func TestDedupeRustkillOwnsTauriTarget(t *testing.T) {
-	const p = "/h/dev/desk-app/src-tauri/target"
-	node := delegated("nodekill", "tauri-target", p)
-	node.Level = item.Review
-	rust := delegated("rustkill", "target", p)
-	busy := rust
-	busy.ID, busy.Level, busy.Action = "rustkill:busy", item.Live, item.Action{Kind: item.None}
-	odd := busy
-	odd.ID, odd.Delegate = "rustkill:odd", nil // an action decruft does not know: nothing to hand back
-	for name, items := range map[string][]item.Item{
-		"rustkill first":  {rust, node},
-		"nodekill first":  {node, rust},
-		"rustkill live":   {node, busy},
-		"rustkill no way": {node, odd},
-	} {
-		out, dropped := Dedupe(items)
-		if len(out) != 1 || dropped != 1 || out[0].Source != "rustkill" {
-			t.Errorf("%s: kept %+v", name, out)
-		}
-	}
-	// Outer still beats inner: fell's worktree keeps the target inside it.
-	wt := delegated("fell", "wt", "/h/dev/desk-app/.claude/worktrees/a")
-	inner := delegated("rustkill", "target", "/h/dev/desk-app/.claude/worktrees/a/src-tauri/target")
-	if out, _ := Dedupe([]item.Item{inner, wt}); len(out) != 1 || out[0].Source != "fell" {
-		t.Fatalf("kept %+v", out)
-	}
-	// Without rustkill's item, nodekill's stays.
-	if out, _ := Dedupe([]item.Item{node, delegated("rustkill", "target", "/h/dev/shop-api/target")}); len(out) != 2 {
-		t.Fatalf("kept %+v", out)
 	}
 }

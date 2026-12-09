@@ -21,9 +21,9 @@ func TestSelectable(t *testing.T) {
 		k    Kind
 		want bool
 	}{
-		{Safe, Command, true}, {Review, Folder, true}, {Review, Delegate, true},
+		{Safe, Command, true}, {Review, Folder, true}, {Review, Retire, true},
 		{Protected, Command, false}, {Live, Folder, false},
-		{Safe, Manual, false}, {Safe, Handoff, false}, {Safe, None, false},
+		{Safe, Manual, false}, {Safe, None, false},
 	}
 	for _, c := range cases {
 		it := Item{Level: c.l, Action: Action{Kind: c.k}}

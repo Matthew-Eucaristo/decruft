@@ -87,7 +87,7 @@ func (f *fixture) model(mode act.Mode) *Model {
 		},
 		Free: func(string) int64 { f.mu.Lock(); defer f.mu.Unlock(); return f.free },
 	}
-	sc := &inventory.Scanner{Env: env, Modules: mods, NoFamily: true}
+	sc := &inventory.Scanner{Env: env, Modules: mods}
 	m := New(Options{Scanner: sc, Exec: ex, Home: f.home, Version: "test",
 		Disk: func(context.Context, string) disk.Info {
 			return disk.Info{Name: "Test", Total: 100e9, Free: f.free, Purgeable: -1, Swap: -1, Trash: -1}
@@ -155,7 +155,7 @@ func TestScanThenCleanShowsReceipt(t *testing.T) {
 	m := f.model(act.Default)
 	drive(m, m.Init())
 	out := screenText(m)
-	for _, want := range []string{"decruft", "Go", "2.0 GB", "Android & Gradle", "free of 100.0 GB"} {
+	for _, want := range []string{"decruft", "Go", "2.0 GB", "Android & JVM", "free of 100.0 GB"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("overview lacks %q:\n%s", want, out)
 		}

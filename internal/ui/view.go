@@ -188,7 +188,7 @@ func (m *Model) overviewLines() []string {
 	cats := m.presentCats()
 	if len(cats) == 0 {
 		if m.scanning {
-			return append(lines, "  "+faint.Render("Looking through Go, Xcode, Homebrew, package caches, Docker, Android and the family tools …"))
+			return append(lines, "  "+faint.Render("Scanning Go, JS/TS, Python, Rust, Flutter, Android/JVM, Xcode, Docker, worktrees and caches …"))
 		}
 		return append(lines, "  "+faint.Render("Nothing to clean. Every area decruft knows is tidy."))
 	}
@@ -254,27 +254,22 @@ func (m *Model) biggestWins(n int) []string {
 	return out
 }
 
-// sourcesLine shows each module and family tool with its state.
 func (m *Model) sourcesLine() string {
 	var parts []string
 	for _, s := range m.sources {
-		name := s.Name
-		if s.Version != "" {
-			name += " " + s.Version
-		}
 		switch s.Status {
 		case inventory.Scanning:
-			parts = append(parts, m.spin.View()+" "+name)
+			parts = append(parts, m.spin.View()+" "+s.Name)
 		case inventory.Done:
-			if s.Items == 0 && !s.Family {
-				parts = append(parts, faint.Render("· "+name))
+			if s.Items == 0 {
+				parts = append(parts, faint.Render("· "+s.Name))
 				continue
 			}
-			parts = append(parts, green.Render("✓")+" "+name)
+			parts = append(parts, green.Render("✓")+" "+s.Name)
 		case inventory.Failed:
-			parts = append(parts, red.Render("✗")+" "+name)
+			parts = append(parts, red.Render("✗")+" "+s.Name)
 		default:
-			parts = append(parts, faint.Render("– "+s.Name+" (not installed)"))
+			parts = append(parts, faint.Render("– "+s.Name))
 		}
 	}
 	return "  " + faint.Render("Sources  ") + strings.Join(parts, faint.Render("  "))
@@ -307,7 +302,6 @@ func (m *Model) catRow(c item.Category, bw int, wide bool, largest float64) stri
 	its := m.catItems(c)
 	var safe, review int64
 	var n, regrows int
-	sources := map[string]bool{}
 	for _, it := range its {
 		if m.status[it.ID] == done {
 			continue
@@ -315,9 +309,6 @@ func (m *Model) catRow(c item.Category, bw int, wide bool, largest float64) stri
 		n++
 		if it.Regrows {
 			regrows++
-		}
-		if it.Delegate != nil || it.Action.Kind == item.Handoff {
-			sources[it.Source] = true
 		}
 		if it.Selectable() {
 			switch it.Level {
@@ -352,14 +343,6 @@ func (m *Model) catRow(c item.Category, bw int, wide bool, largest float64) stri
 	}
 	var what []string
 	what = append(what, fmt.Sprintf("%d item%s", n, plural(n)))
-	if len(sources) > 0 {
-		var names []string
-		for s := range sources {
-			names = append(names, s)
-		}
-		sort.Strings(names)
-		what = append(what, "via "+strings.Join(names, ", "))
-	}
 	if regrows > 0 {
 		what = append(what, cyan.Render("↺ regrows"))
 	}
@@ -511,7 +494,6 @@ func (m *Model) itemRow(it *item.Item, isCur bool, largest int64, bw int) string
 	return fmt.Sprintf("%s %s %s%s", cur, mark, bar, line)
 }
 
-// actionTag says briefly how the item would go.
 func (m *Model) actionTag(it *item.Item) string {
 	switch it.Action.Kind {
 	case item.Command:
@@ -521,10 +503,8 @@ func (m *Model) actionTag(it *item.Item) string {
 			return "→ " + trash.Name
 		}
 		return "→ delete"
-	case item.Delegate:
-		return "→ " + it.Source
-	case item.Handoff:
-		return "o opens " + it.Source
+	case item.Retire:
+		return "→ " + trash.Name + " (+ rescue bundle)"
 	case item.Manual:
 		if len(it.Action.Argv) > 0 {
 			return "run yourself: " + shortArgv(it.Action.Argv)
@@ -563,7 +543,7 @@ func (m *Model) detailPane(it *item.Item) []string {
 		how = "Action: " + red.Render("delete permanently")
 	case it.Action.Kind == item.Command:
 		how += faint.Render("  (the tool's own cleanup; it deletes)")
-	case !it.Selectable() && it.Action.Kind != item.Handoff:
+	case !it.Selectable():
 		how = levelStyle(it.Level).Render("decruft leaves this alone") + faint.Render(": "+m.tildeText(report.What(it)))
 	}
 	if it.Regenerate != "" {
@@ -629,7 +609,7 @@ func (m *Model) keyHints() string {
 	var keys []k
 	switch m.screen {
 	case listing:
-		keys = []k{{"↑↓ move", 4}, {"space select", 0}, {"s safe", 2}, {"a all", 3}, {"enter clean", 0}, {"t treemap", 1}, {"o open tool", 5}, {"← back", 1}, {"? help", 0}, {"q quit", 0}}
+		keys = []k{{"↑↓ move", 4}, {"space select", 0}, {"s safe", 2}, {"a all", 3}, {"enter clean", 0}, {"t treemap", 1}, {"← back", 1}, {"? help", 0}, {"q quit", 0}}
 	case treemap:
 		keys = []k{{"←↑↓→ move", 3}, {"enter zoom in", 0}, {"esc zoom out", 1}, {"space select", 0}, {"c clean", 0}, {"t list", 2}, {"? help", 0}, {"q quit", 0}}
 	default:
@@ -657,21 +637,18 @@ func (m *Model) confirmHelp() string {
 	return yellow.Render("  Proceed?") + "  " + bold.Render("y") + faint.Render(" yes   any other key cancels")
 }
 
-// confirmLines lists exactly what will happen, split by how it frees space.
 func (m *Model) confirmLines() []string {
 	run, refuse := m.plan()
-	var gone, tr, cmd, del []item.Item
-	var gb, tb, cb, db int64
+	var gone, tr, cmd []item.Item
+	var gb, tb, cb int64
 	for _, it := range run {
 		switch {
-		case it.Action.Kind == item.Folder && m.opts.Exec.Mode.ToTrash(&it):
+		case it.Action.Kind == item.Retire || (it.Action.Kind == item.Folder && m.opts.Exec.Mode.ToTrash(&it)):
 			tr, tb = append(tr, it), tb+max(it.Size(), 0)
 		case it.Action.Kind == item.Folder:
 			gone, gb = append(gone, it), gb+max(it.Size(), 0)
 		case it.Action.Kind == item.Command:
 			cmd, cb = append(cmd, it), cb+max(it.Size(), 0)
-		case it.Action.Kind == item.Delegate:
-			del, db = append(del, it), db+max(it.Size(), 0)
 		}
 	}
 	w := min(m.width, 100) - 2
@@ -710,14 +687,6 @@ func (m *Model) confirmLines() []string {
 		list(cmd, func(it item.Item) string {
 			return shortArgv(it.Action.Argv) + faint.Render("  "+it.Name)
 		})
-	}
-	if len(del) > 0 {
-		h := "  Delegated · each tool re-checks; safe deleted, review and retired worktrees to the " + trash.Name
-		if m.opts.Exec.Mode == act.Permanent {
-			h = "  Delegated · each tool re-checks, then deletes; retired worktrees still go to the " + trash.Name
-		}
-		lines = append(lines, "", head(cyan, h, db))
-		list(del, func(it item.Item) string { return it.Source + " · " + it.Name })
 	}
 	if len(refuse) > 0 {
 		lines = append(lines, "", red.Render(fmt.Sprintf("  Not included (%d):", len(refuse))))
@@ -776,11 +745,11 @@ func (m *Model) legendLines() []string {
 	para("    ", badge(item.Protected)+"  shown, never removed: no official command, needs sudo, or the owning app removes it")
 	para("    ", badge(item.Live)+"  in use right now (Xcode, a booted simulator, an agent session)")
 	out = append(out, "")
-	para("  ", "Safe folders, which their tools rebuild (DerivedData, node_modules, target, build output), are deleted. Review folders, costly to get back, go to the "+trash.Name+" unless --permanent, and a retired worktree always does, with a rescue bundle of its unpushed work. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune")+"), which deletes and frees space now. fell, rustkill, nodekill and flutterkill items are handed back to those tools, which check them again. Free space is measured, never assumed.")
+	para("  ", "Safe folders, which their tools rebuild (DerivedData, node_modules, target, .venv, build output), are deleted. Review folders, costly to get back, go to the "+trash.Name+" unless --permanent, and a retired worktree always does, with a git rescue bundle of its unpushed work. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune, pnpm store prune")+"), which deletes and frees space now. Live processes are detected before scanning and before acting. Free space is measured, never assumed.")
 	out = append(out, "")
 	para("  ", bold.Render("FREES")+" is what removal frees right away: on APFS, blocks shared with clones and snapshots are left out. "+cyan.Render("↺")+" marks caches that come back as you work.")
 	out = append(out, "")
-	para("  ", bold.Render("Keys")+"  enter opens a category · space selects · s selects every safe item · a selects all in a list · c (or enter in a list) shows the plan · t treemap · o opens flutterkill · R rescans · q quits")
+	para("  ", bold.Render("Keys")+"  enter opens a category · space selects · s selects every safe item · a selects all in a list · c (or enter in a list) shows the plan · t treemap · R rescans · q quits")
 	notes := append([]string(nil), m.warnings...)
 	if m.dupes > 0 {
 		notes = append(notes, inventory.DedupeNote(m.dupes))

@@ -83,6 +83,9 @@ func agentPaths(env *Env) []agentData {
 	}, {
 		kind: "windsurf-cascade", name: "Windsurf Cascade conversations", path: filepath.Join(env.Home, ".codeium", "windsurf", "cascade"),
 		how: "delete conversations from Windsurf's Cascade history",
+	}, {
+		kind: "devin-data", name: "Devin CLI state & sessions", path: filepath.Join(dataHome, "devin"),
+		how: "managed by Devin CLI / Devin Desktop; inspect before removing",
 	}}
 	for _, ed := range editors(env) {
 		for _, ext := range []struct{ id, name, how string }{

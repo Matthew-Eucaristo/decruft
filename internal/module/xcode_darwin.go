@@ -15,6 +15,8 @@ import (
 
 	"github.com/Matthew-Eucaristo/decruft/internal/format"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
+	"github.com/Matthew-Eucaristo/decruft/internal/procs"
+	"github.com/Matthew-Eucaristo/decruft/internal/workspace"
 )
 
 // Xcode: DerivedData and DeviceSupport folders (Xcode recreates both; Apple's
@@ -27,7 +29,7 @@ func Xcode() Module {
 func scanXcode(ctx context.Context, env *Env) Result {
 	var r Result
 	dev := filepath.Join(env.Home, "Library", "Developer")
-	xcodeRunning := env.Running("Xcode")
+	xcodeRunning := env.IsRunning("Xcode", "xcodebuild", "swift-frontend", "swift-build")
 	live := func(it *item.Item) {
 		if xcodeRunning {
 			it.Add("xcode_running", item.Live, "Xcode is running; quit it first so it does not write here mid-move")
@@ -109,6 +111,111 @@ func scanXcode(ctx context.Context, env *Env) Result {
 		}
 	}
 
+	if pre := filepath.Join(dev, "Xcode", "UserData", "Previews", "Simulator Devices"); isDir(pre) {
+		if it, ok := build(env, spec{
+			source: "xcode", category: item.Xcode, kind: "xcode-previews", name: "Xcode SwiftUI Previews cache", path: pre,
+			explain: "Simulator data created by SwiftUI Canvas previews.",
+			regen:   "recreated automatically when opening a SwiftUI preview", regrows: true,
+		}); ok {
+			live(&it)
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	if simCaches := filepath.Join(dev, "CoreSimulator", "Caches"); isDir(simCaches) {
+		if it, ok := build(env, spec{
+			source: "xcode", category: item.Xcode, kind: "coresimulator-caches", name: "CoreSimulator dyld caches", path: simCaches,
+			explain: "Shared dyld caches generated for iOS/watchOS/tvOS simulators.",
+			regen:   "rebuilt when booting a simulator", regrows: true,
+		}); ok {
+			if env.IsRunning("Simulator") {
+				it.Add("simulator_running", item.Live, "Simulator is running")
+			}
+			live(&it)
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	for _, spm := range []string{
+		filepath.Join(env.Home, "Library", "Caches", "org.swift.swiftpm"),
+		filepath.Join(env.Home, "Library", "org.swift.swiftpm"),
+	} {
+		if !isDir(spm) {
+			continue
+		}
+		if it, ok := build(env, spec{
+			source: "xcode", category: item.Xcode, kind: "swiftpm-cache", name: "Swift Package Manager cache", path: spm,
+			level:   item.Review,
+			explain: "Downloaded Swift packages and repository mirrors shared across Xcode and SwiftPM projects.",
+			regen:   "swift package resolve / Xcode package resolution (network)", regrows: true,
+		}); ok {
+			it.Add("shared_cache", item.Review, "shared by every Swift and Xcode project on this machine")
+			live(&it)
+			r.Items = append(r.Items, it)
+		}
+		break
+	}
+
+	if pod, err := env.LookPath("pod"); err == nil {
+		dir := env.Getenv("CP_CACHE_DIR")
+		if dir == "" {
+			dir = filepath.Join(env.Home, "Library", "Caches", "CocoaPods")
+		}
+		if it, ok := build(env, spec{
+			source: "xcode", category: item.Xcode, kind: "cocoapods-cache", name: "CocoaPods cache", path: dir,
+			argv: []string{pod, "cache", "clean", "--all"}, env: Quiet,
+			explain: "Downloaded pod sources CocoaPods copies into projects.",
+			regen:   "pod install (network)", regrows: true,
+		}); ok {
+			if ps := env.AnyRunning("pod"); len(ps) > 0 {
+				it.Add("pod_running", item.Live, "CocoaPods is running ("+procs.FormatList(ps, 2)+")")
+			}
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	if carthage := filepath.Join(env.Home, "Library", "Caches", "org.carthage.CarthageKit"); isDir(carthage) {
+		if it, ok := build(env, spec{
+			source: "xcode", category: item.Xcode, kind: "carthage-cache", name: "Carthage cache", path: carthage,
+			explain: "Cached Carthage dependency checkouts and binaries.",
+			regen:   "carthage bootstrap (network)",
+		}); ok {
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	if env.Workspace != nil {
+		now := env.Clock()
+		for _, p := range env.Workspace.Projects {
+			if !p.HasEco(workspace.EcoSwift) {
+				continue
+			}
+			buildDir := filepath.Join(p.Path, ".build")
+			if !isDir(buildDir) {
+				continue
+			}
+			it, ok := build(env, spec{
+				source: "xcode", category: item.Xcode, kind: "swiftpm-build",
+				name: p.Name + " · .build", path: buildDir,
+				explain: "Swift Package Manager build artifacts and checkout cache.",
+				regen:   "swift build",
+			})
+			if !ok {
+				continue
+			}
+			if p.ActiveWithin(7*24*time.Hour, now) {
+				it.Add("recent_project", item.Review, "project changed in the last 7 days")
+			}
+			if ps := env.ProcsInside(p.Path); len(ps) > 0 {
+				it.Add("project_live", item.Live, "process active in project ("+procs.FormatList(ps, 2)+")")
+			}
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	if env.CheckKind != "" && !strings.HasPrefix(env.CheckKind, "simctl-") {
+		return r
+	}
 	xcrun, err := env.LookPath("xcrun")
 	if err != nil {
 		return r

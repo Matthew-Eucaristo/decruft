@@ -36,6 +36,10 @@ type hfRepo struct {
 }
 
 func scanHuggingFace(ctx context.Context, env *Env) Result {
+	return scanHuggingFaceInto(ctx, env, "huggingface", item.Packages)
+}
+
+func scanHuggingFaceInto(ctx context.Context, env *Env, source string, cat item.Category) Result {
 	var r Result
 	hf, err := env.LookPath("hf")
 	hub := hubCache(env)
@@ -45,7 +49,7 @@ func scanHuggingFace(ctx context.Context, env *Env) Result {
 	dir := "--cache-dir=" + hub
 	if out, err := env.Output(ctx, nil, hf, "cache", "prune", dir, "--dry-run", "--format", "json"); err != nil {
 		r.Warnings = append(r.Warnings, "hf cache prune --dry-run: "+err.Error())
-	} else if it, ok, err := hfPruneItem(env, hf, dir, out); err != nil {
+	} else if it, ok, err := hfPruneItem(env, source, cat, hf, dir, out); err != nil {
 		r.Warnings = append(r.Warnings, "hf cache prune --dry-run: "+err.Error())
 	} else if ok {
 		r.Items = append(r.Items, it)
@@ -66,7 +70,7 @@ func scanHuggingFace(ctx context.Context, env *Env) Result {
 			continue
 		}
 		it, _ := build(env, spec{
-			source: "huggingface", category: item.Packages, kind: "hf-repo", name: "Hugging Face " + repo.RepoType + " · " + repo.RepoID,
+			source: source, category: cat, kind: "hf-repo", name: "Hugging Face " + repo.RepoType + " · " + repo.RepoID,
 			argv: []string{hf, "cache", "rm", dir, repo.ID, "--yes"}, level: item.Review, upTo: true,
 			explain: "A downloaded model, dataset or space. Files it shares with another cached repo stay.",
 			regen:   "downloaded again on next use (network)",
@@ -84,7 +88,7 @@ func scanHuggingFace(ctx context.Context, env *Env) Result {
 // hfPruneItem turns prune's dry run into an item. Only unreferenced shared
 // blobs are safe: a revision without a ref may be one pinned by commit hash,
 // and an .incomplete file may be a download in progress.
-func hfPruneItem(env *Env, hf, dir string, out []byte) (item.Item, bool, error) {
+func hfPruneItem(env *Env, source string, cat item.Category, hf, dir string, out []byte) (item.Item, bool, error) {
 	var p hfPrune
 	if len(bytes.TrimSpace(out)) > 0 {
 		if err := json.Unmarshal(out, &p); err != nil {
@@ -96,7 +100,7 @@ func hfPruneItem(env *Env, hf, dir string, out []byte) (item.Item, bool, error) 
 		return item.Item{}, false, nil
 	}
 	it, _ := build(env, spec{
-		source: "huggingface", category: item.Packages, kind: "hf-prune", name: "Hugging Face: files no cached model uses",
+		source: source, category: cat, kind: "hf-prune", name: "Hugging Face: files no cached model uses",
 		argv:    []string{hf, "cache", "prune", dir, "--yes"},
 		explain: "Shared blobs no cached repo references, revisions no branch or tag points to, and interrupted downloads.",
 		regen:   "downloaded again if something asks for them (network)",
