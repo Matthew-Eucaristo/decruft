@@ -32,6 +32,11 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 			w.repo.Store(true)
 		}
 		if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			if err == unix.ENOSYS {
+				f.Close()
+				w.dirGeneric(path, rel, skip)
+				return
+			}
 			continue
 		}
 		r := name
