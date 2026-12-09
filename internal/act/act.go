@@ -242,7 +242,11 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 		o.Freed = after - before
 	}
 	if o.How == Failed && o.Freed > 10e6 {
-		o.Error += fmt.Sprintf(" (freed %s before failing; another process may be writing here)", format.Bytes(o.Freed))
+		if strings.Contains(strings.ToLower(o.Error), "permission denied") {
+			o.Error += fmt.Sprintf(" (freed %s before failing; contains root-owned or read-only files)", format.Bytes(o.Freed))
+		} else {
+			o.Error += fmt.Sprintf(" (freed %s before failing; another process may be writing here)", format.Bytes(o.Freed))
+		}
 	}
 	if o.How == Freed && !o.UpTo && o.Estimate > 50e6 && o.Freed >= 0 && o.Freed < o.Estimate/10 {
 		o.Claimed = true
