@@ -257,11 +257,14 @@ func scanDesktopAppCaches(env *Env) []item.Item {
 				if !isDir(dir) {
 					continue
 				}
-				id := identity(dir)
-				if seen[id] {
+				key := strings.ToLower(filepath.Clean(dir))
+				if r, err := filepath.EvalSymlinks(dir); err == nil {
+					key = strings.ToLower(r)
+				}
+				if seen[key] {
 					continue
 				}
-				seen[id] = true
+				seen[key] = true
 				it, ok := build(env, spec{
 					source: "desktop", category: item.System, kind: "desktop-app-cache",
 					name: app.label + " · " + sub.label, path: dir, level: item.Safe,
@@ -309,11 +312,14 @@ func scanUpdaterCaches(env *Env) []item.Item {
 			if !isDir(m) {
 				continue
 			}
-			id := identity(m)
-			if seen[id] {
+			key := strings.ToLower(filepath.Clean(m))
+			if r, err := filepath.EvalSymlinks(m); err == nil {
+				key = strings.ToLower(r)
+			}
+			if seen[key] {
 				continue
 			}
-			seen[id] = true
+			seen[key] = true
 			it, ok := build(env, spec{
 				source: "desktop", category: item.System, kind: "updater-cache",
 				name: "Updater cache · " + filepath.Base(m), path: m, level: item.Safe,
