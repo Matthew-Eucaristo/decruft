@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -256,11 +257,13 @@ var nodeRules = []nodeRule{
 }
 
 var nodeGlobalKinds = map[string]bool{
-	"pnpm-store": true, "pnpm-meta-cache": true, "npm-cache": true, "npx-cache": true, "yarn-cache": true,
+	"pnpm-store": true, "pnpm-old-store": true, "pnpm-meta-cache": true, "npm-cache": true, "npx-cache": true, "yarn-cache": true,
 	"bun-cache": true, "deno-cache": true, "node-gyp-headers": true, "corepack-cache": true, "node-runtime": true,
 	"react-native-cache": true, "firebase-cache": true, "prisma-cache": true, "swc-cache": true,
 	"electron-cache": true, "chrome-devtools-mcp-cache": true, "pkg-cache": true, "biome-cache": true,
 }
+
+var rePnpmStoreVer = regexp.MustCompile(`^v([0-9]+)$`)
 
 func scanNode(ctx context.Context, env *Env) Result {
 	var r Result
@@ -381,17 +384,50 @@ func scanNodeGlobals(ctx context.Context, env *Env) []item.Item {
 
 	if pnpm, err := env.LookPath("pnpm"); err == nil {
 		if b, err := env.Output(ctx, nil, pnpm, "store", "path"); err == nil {
-			if dir := firstLine(b); dir != "" && isDir(dir) {
-				if it, ok := build(env, spec{
-					source: "node", category: item.Node, kind: "pnpm-store", name: "pnpm store", path: dir,
-					argv: []string{pnpm, "store", "prune"}, upTo: true,
-					explain: "Content-addressable package store shared across pnpm projects. prune removes only unreferenced packages.",
-					regen:   "pnpm install (network)", regrows: true,
-				}); ok {
-					if ps := env.AnyRunning("pnpm"); len(ps) > 0 {
-						it.Add("pnpm_running", item.Live, "pnpm is running ("+procs.FormatList(ps, 2)+")")
+			if dir := firstLine(b); dir != "" {
+				pnpmProcs := env.AnyRunning("pnpm")
+				if isDir(dir) {
+					if it, ok := build(env, spec{
+						source: "node", category: item.Node, kind: "pnpm-store", name: "pnpm store", path: dir,
+						argv: []string{pnpm, "store", "prune"}, upTo: true,
+						explain: "Content-addressable package store shared across pnpm projects. prune removes only unreferenced packages.",
+						regen:   "pnpm install (network)", regrows: true,
+					}); ok {
+						if len(pnpmProcs) > 0 {
+							it.Add("pnpm_running", item.Live, "pnpm is running ("+procs.FormatList(pnpmProcs, 2)+")")
+						}
+						out = append(out, it)
 					}
-					out = append(out, it)
+				}
+				activeBase := filepath.Base(dir)
+				if am := rePnpmStoreVer.FindStringSubmatch(activeBase); am != nil {
+					activeVer, _ := strconv.Atoi(am[1])
+					cleanActive := filepath.Clean(dir)
+					for _, sub := range subdirs(filepath.Dir(dir)) {
+						if filepath.Clean(sub) == cleanActive {
+							continue
+						}
+						subBase := filepath.Base(sub)
+						sm := rePnpmStoreVer.FindStringSubmatch(subBase)
+						if sm == nil {
+							continue
+						}
+						if subVer, _ := strconv.Atoi(sm[1]); subVer >= activeVer {
+							continue
+						}
+						if it, ok := build(env, spec{
+							source: "node", category: item.Node, kind: "pnpm-old-store",
+							name: "pnpm old store (" + subBase + ")", path: sub, level: item.Safe,
+							explain: "Older pnpm store version superseded by the active store.",
+							regen:   "pnpm install (network)",
+						}); ok {
+							it.Note = joinNote(it.Note, "older pnpm store version superseded by the active store ("+activeBase+")")
+							if len(pnpmProcs) > 0 {
+								it.Add("pnpm_running", item.Live, "pnpm is running ("+procs.FormatList(pnpmProcs, 2)+")")
+							}
+							out = append(out, it)
+						}
+					}
 				}
 			}
 		}

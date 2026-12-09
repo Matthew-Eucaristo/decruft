@@ -298,7 +298,7 @@ var allowedDepth2CacheRoots = map[string]bool{
 	".cache": true, ".m2": true, ".ivy2": true, ".gradle": true,
 	".keras": true, ".hex": true, ".conan2": true, ".cabal": true,
 	".opam": true, ".julia": true, ".npm": true, ".cargo": true,
-	".rustup": true, ".nuget": true, "scoop": true,
+	".rustup": true, ".nuget": true, "scoop": true, ".arduino15": true,
 }
 
 func (e *Executor) guard(path string) error {

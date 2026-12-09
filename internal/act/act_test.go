@@ -178,9 +178,10 @@ func TestGuard(t *testing.T) {
 	deep := filepath.Join(home, "a", "b", "c")
 	xdg := filepath.Join(home, ".cache", "zig")
 	m2 := filepath.Join(home, ".m2", "repository")
+	ard := filepath.Join(home, ".arduino15", "staging")
 	sshSub := filepath.Join(home, ".ssh", "keys")
 	link := filepath.Join(home, "a", "b", "link")
-	for _, d := range []string{deep, xdg, m2, sshSub} {
+	for _, d := range []string{deep, xdg, m2, ard, sshSub} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -192,6 +193,7 @@ func TestGuard(t *testing.T) {
 		deep:                          true,
 		xdg:                           true,
 		m2:                            true,
+		ard:                           true,
 		filepath.Join(home, ".cache"): false,
 		sshSub:                        false,
 		home:                          false,

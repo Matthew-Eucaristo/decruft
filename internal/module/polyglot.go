@@ -141,6 +141,37 @@ func scanPolyglot(ctx context.Context, env *Env) Result {
 		}
 	}
 
+	if arduino15 := arduino15Dir(env); isDir(arduino15) {
+		arduinoProcs := env.AnyRunning("arduino-cli", "Arduino IDE", "arduino-ide")
+		if staging := filepath.Join(arduino15, "staging"); isDir(staging) {
+			if it, ok := build(env, spec{
+				source: "polyglot", category: item.Packages, kind: "arduino15-staging",
+				name: "Arduino15 staging archives", path: staging, level: item.Safe,
+				explain: "Downloaded Arduino board core and library archives kept after installation.",
+				regen:   "Arduino IDE / arduino-cli re-downloads archives if needed (network)", regrows: true,
+			}); ok {
+				if len(arduinoProcs) > 0 {
+					it.Add("arduino_running", item.Live, "Arduino is running ("+procs.FormatList(arduinoProcs, 2)+")")
+				}
+				r.Items = append(r.Items, it)
+			}
+		}
+		if pkgs := filepath.Join(arduino15, "packages"); isDir(pkgs) {
+			if it, ok := build(env, spec{
+				source: "polyglot", category: item.Packages, kind: "arduino15-packages",
+				name: "Arduino15 board toolchains", path: pkgs, level: item.Review,
+				explain: "Installed Arduino board cores, compilers and flashing toolchains.",
+				regen:   "Arduino IDE Board Manager / arduino-cli core install (network)",
+			}); ok {
+				it.Add("installed_toolchains", item.Review, "installed board cores and toolchains; removing requires re-downloading via Board Manager")
+				if len(arduinoProcs) > 0 {
+					it.Add("arduino_running", item.Live, "Arduino is running ("+procs.FormatList(arduinoProcs, 2)+")")
+				}
+				r.Items = append(r.Items, it)
+			}
+		}
+	}
+
 	if bazelCache := userCacheDir(env, "bazel"); isDir(bazelCache) {
 		if it, ok := build(env, spec{
 			source: "polyglot", category: item.Packages, kind: "bazel-cache",
@@ -220,6 +251,17 @@ func scanPolyglot(ctx context.Context, env *Env) Result {
 		}
 	}
 	return r
+}
+
+func arduino15Dir(env *Env) string {
+	switch env.OS {
+	case "darwin":
+		return filepath.Join(env.Home, "Library", "Arduino15")
+	case "windows":
+		return userCacheDir(env, "Arduino15")
+	default:
+		return filepath.Join(env.Home, ".arduino15")
+	}
 }
 
 func uniqueDirs(dirs ...string) []string {

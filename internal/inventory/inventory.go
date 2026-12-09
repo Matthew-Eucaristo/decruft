@@ -157,7 +157,7 @@ func rank(it *item.Item) int {
 }
 
 var sourcePriority = []string{
-	"worktrees", "rust", "node", "flutter", "python", "go", "xcode", "android", "polyglot", "homebrew", "docker", "system", "agents",
+	"worktrees", "rust", "node", "flutter", "python", "go", "xcode", "android", "polyglot", "homebrew", "docker", "desktop", "system", "agents",
 }
 
 func sourceOrder(source string) int {
