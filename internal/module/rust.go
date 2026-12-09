@@ -24,7 +24,7 @@ func scanRust(ctx context.Context, env *Env) Result {
 
 	if env.Workspace != nil {
 		for _, p := range env.Workspace.Projects {
-			if !p.HasEco(workspace.EcoRust) {
+			if !p.HasEco(workspace.EcoRust) || env.Workspace.InsideWorktree(p.Path) {
 				continue
 			}
 			target := filepath.Join(p.Path, "target")

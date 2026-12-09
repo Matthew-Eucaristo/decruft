@@ -53,8 +53,14 @@ type Options struct {
 	// whether that file (or everything in that directory) is left out of
 	// Newest.
 	SkipNewest func(rel string, dir bool) bool
-	Workers    int // parallel directory readers; 0 = a default
+	// CheckClones asks APFS for ATTR_CMNEXT_PRIVATESIZE on regular files to
+	// exclude copy-on-write clone blocks (e.g. pnpm/bun node_modules, worktrees).
+	// Skipping it on non-cloned caches avoids APFS extent-tree contention.
+	CheckClones bool
+	Workers     int // parallel directory readers; 0 = global bounded pool
 }
+
+var globalSem = make(chan struct{}, min(16, max(4, runtime.NumCPU()*2)))
 
 type fileID struct{ dev, ino uint64 }
 
@@ -80,10 +86,11 @@ type walker struct {
 // Measure walks root. It never follows symlinks and stays on root's device.
 // Unreadable directories are counted in Result.Unreadable, not fatal.
 func Measure(root string, opts Options) Result {
-	if opts.Workers <= 0 {
-		opts.Workers = max(4, runtime.NumCPU())
+	sem := globalSem
+	if opts.Workers > 0 {
+		sem = make(chan struct{}, opts.Workers)
 	}
-	w := &walker{root: root, opts: opts, sem: make(chan struct{}, opts.Workers), links: map[fileID]*link{}, linkLen: map[fileID]int64{}}
+	w := &walker{root: root, opts: opts, sem: sem, links: map[fileID]*link{}, linkLen: map[fileID]int64{}}
 	fi, err := os.Lstat(root)
 	if err != nil {
 		return Result{}
@@ -94,7 +101,7 @@ func Measure(root string, opts Options) Result {
 		w.file(root, fi, n, false)
 	} else {
 		w.alloc.Add(n)
-		w.dir(root, "", false)
+		w.dirFast(root, "", false)
 	}
 	w.wg.Wait()
 	for id, l := range w.links {
@@ -109,9 +116,9 @@ func Measure(root string, opts Options) Result {
 	return r
 }
 
-// dir reads one directory; rel is its path below the root and skip means
-// its files do not count for Newest.
-func (w *walker) dir(path, rel string, skip bool) {
+// dirGeneric reads one directory using portable os.ReadDir + FileInfo; rel is
+// its path below the root and skip means its files do not count for Newest.
+func (w *walker) dirGeneric(path, rel string, skip bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -149,10 +156,10 @@ func (w *walker) dir(path, rel string, skip bool) {
 				w.wg.Add(1)
 				go func() {
 					defer func() { <-w.sem; w.wg.Done() }()
-					w.dir(p, r, skip)
+					w.dirGeneric(p, r, skip)
 				}()
 			default:
-				w.dir(p, r, skip)
+				w.dirGeneric(p, r, skip)
 			}
 			continue
 		}
@@ -188,7 +195,7 @@ func (w *walker) file(p string, info fs.FileInfo, n int64, skipNewest bool) {
 			}
 		}
 	}
-	if nlink <= 1 && n > 0 {
+	if w.opts.CheckClones && nlink <= 1 && n > 0 {
 		if private, ok := privateSize(p); ok && private < n {
 			w.shared.Add(n - private)
 		}

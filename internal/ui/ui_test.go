@@ -276,3 +276,29 @@ func TestOverviewAfterRun(t *testing.T) {
 	press(m, "enter", "t", "esc", "esc")
 	_ = screenText(m)
 }
+
+func TestSearchFilterAndSort(t *testing.T) {
+	f := newFixture(t)
+	m := f.model(act.Default)
+	drive(m, m.Init())
+	press(m, "/", "g", "r", "a", "d", "enter")
+	if m.screen != listing || m.listCat != -1 || len(m.listItems()) != 1 || m.listItems()[0].Name != "Gradle caches" {
+		t.Fatalf("search failed: screen=%v cat=%v items=%+v", m.screen, m.listCat, m.listItems())
+	}
+	press(m, "esc")
+	if m.query != "" || len(m.listItems()) != 2 {
+		t.Fatalf("esc should clear search filter: query=%q items=%d", m.query, len(m.listItems()))
+	}
+	press(m, "f")
+	if m.levelFilter != item.Safe || len(m.listItems()) != 1 || m.listItems()[0].Level != item.Safe {
+		t.Fatalf("level filter failed: filter=%v items=%+v", m.levelFilter, m.listItems())
+	}
+	press(m, "S")
+	if m.sortBy != 1 {
+		t.Fatalf("sort toggle failed: sortBy=%d", m.sortBy)
+	}
+	out := screenText(m)
+	if !strings.Contains(out, "[safe]") || !strings.Contains(out, "sort:safety") {
+		t.Fatalf("missing filter/sort badges:\n%s", out)
+	}
+}

@@ -176,22 +176,31 @@ func TestGuard(t *testing.T) {
 	home := t.TempDir()
 	ex := &Executor{Home: home}
 	deep := filepath.Join(home, "a", "b", "c")
+	xdg := filepath.Join(home, ".cache", "zig")
+	m2 := filepath.Join(home, ".m2", "repository")
+	sshSub := filepath.Join(home, ".ssh", "keys")
 	link := filepath.Join(home, "a", "b", "link")
-	if err := os.MkdirAll(deep, 0o755); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{deep, xdg, m2, sshSub} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Symlink(deep, link); err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]bool{
-		deep:                         true,
-		home:                         false,
-		filepath.Join(home, "a"):     false,
-		filepath.Join(home, "a/b"):   false,
-		link:                         false,
-		"/tmp":                       false,
-		"relative/path":              false,
-		filepath.Join(home, "a/b/x"): false,
+		deep:                          true,
+		xdg:                           true,
+		m2:                            true,
+		filepath.Join(home, ".cache"): false,
+		sshSub:                        false,
+		home:                          false,
+		filepath.Join(home, "a"):      false,
+		filepath.Join(home, "a/b"):    false,
+		link:                          false,
+		"/tmp":                        false,
+		"relative/path":               false,
+		filepath.Join(home, "a/b/x"):  false,
 	}
 	for p, ok := range cases {
 		if err := ex.guard(p); (err == nil) != ok {

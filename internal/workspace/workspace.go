@@ -300,6 +300,19 @@ func (idx *Index) addVersion(m map[string][]string, ver, proj string) {
 	}
 }
 
+func (idx *Index) InsideWorktree(path string) bool {
+	if idx == nil || len(idx.Worktrees) == 0 || path == "" {
+		return false
+	}
+	real := pathx.Real(path)
+	for _, wt := range idx.Worktrees {
+		if wt.RealPath != "" && pathx.SameOrWithin(wt.RealPath, real) {
+			return true
+		}
+	}
+	return false
+}
+
 func (idx *Index) sortMaps() {
 	for _, m := range []map[string][]string{
 		idx.GradleVersions, idx.NDKVersions, idx.NodeVersions,

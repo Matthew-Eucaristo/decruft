@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
 	"github.com/Matthew-Eucaristo/decruft/internal/procs"
-	"github.com/Matthew-Eucaristo/decruft/internal/size"
 	"github.com/Matthew-Eucaristo/decruft/internal/workspace"
 )
 
@@ -256,24 +256,49 @@ var nodeRules = []nodeRule{
 }
 
 var nodeGlobalKinds = map[string]bool{
-	"pnpm-store": true, "npm-cache": true, "npx-cache": true, "yarn-cache": true,
+	"pnpm-store": true, "pnpm-meta-cache": true, "npm-cache": true, "npx-cache": true, "yarn-cache": true,
 	"bun-cache": true, "deno-cache": true, "node-gyp-headers": true, "corepack-cache": true, "node-runtime": true,
+	"react-native-cache": true, "firebase-cache": true, "prisma-cache": true, "swc-cache": true,
+	"electron-cache": true, "chrome-devtools-mcp-cache": true, "pkg-cache": true, "biome-cache": true,
 }
 
 func scanNode(ctx context.Context, env *Env) Result {
 	var r Result
 	now := env.Clock()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
 	if env.Workspace != nil && (env.CheckKind == "" || !nodeGlobalKinds[env.CheckKind]) {
+		sem := make(chan struct{}, 6)
 		for _, p := range env.Workspace.Projects {
-			if !p.HasEco(workspace.EcoNode) {
+			if !p.HasEco(workspace.EcoNode) || env.Workspace.InsideWorktree(p.Path) {
 				continue
 			}
-			r.Items = append(r.Items, scanNodeProject(ctx, env, p, now)...)
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(proj *workspace.Project) {
+				defer func() { <-sem; wg.Done() }()
+				its := scanNodeProject(ctx, env, proj, now)
+				if len(its) > 0 {
+					mu.Lock()
+					r.Items = append(r.Items, its...)
+					mu.Unlock()
+				}
+			}(p)
 		}
 	}
 	if env.CheckKind == "" || nodeGlobalKinds[env.CheckKind] {
-		r.Items = append(r.Items, scanNodeGlobals(ctx, env)...)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			its := scanNodeGlobals(ctx, env)
+			if len(its) > 0 {
+				mu.Lock()
+				r.Items = append(r.Items, its...)
+				mu.Unlock()
+			}
+		}()
 	}
+	wg.Wait()
 	return r
 }
 
@@ -291,7 +316,7 @@ func scanNodeProject(ctx context.Context, env *Env, p *workspace.Project, now ti
 			continue
 		}
 		regen := strings.ReplaceAll(rule.regenerate, "{install}", installCmd)
-		it, ok := build(env, spec{
+		it, measured, ok := buildMeasured(env, spec{
 			source: "node", category: item.Node, kind: rule.kind,
 			name: p.Name + " · " + rule.rel, path: dir,
 			level: rule.level, explain: rule.explain, regen: regen,
@@ -324,10 +349,8 @@ func scanNodeProject(ctx context.Context, env *Env, p *workspace.Project, now ti
 			if !p.HasLockfile {
 				it.Add("no_lockfile", item.Review, "no lockfile found; reinstalling may resolve different package versions")
 			}
-			if !p.LockfileTime.IsZero() {
-				if newest := nodeModulesNewest(dir); newest.After(p.LockfileTime.Add(5 * time.Minute)) {
-					it.Add("post_install_edits", item.Review, "files changed after the last install ("+newest.Format("2006-01-02")+"); local patches would be lost")
-				}
+			if !p.LockfileTime.IsZero() && measured.Newest.After(p.LockfileTime.Add(5*time.Minute)) {
+				it.Add("post_install_edits", item.Review, "files changed after the last install ("+measured.Newest.Format("2006-01-02")+"); local patches would be lost")
 			}
 		}
 		if !rule.ephemeral && p.ActiveWithin(7*24*time.Hour, now) {
@@ -339,15 +362,6 @@ func scanNodeProject(ctx context.Context, env *Env, p *workspace.Project, now ti
 		out = append(out, it)
 	}
 	return out
-}
-
-func nodeModulesNewest(dir string) time.Time {
-	res := size.Measure(dir, size.Options{
-		SkipNewest: func(rel string, isDir bool) bool {
-			return rel == ".cache" || rel == ".vite" || strings.HasPrefix(rel, ".cache/") || strings.HasPrefix(rel, ".vite/")
-		},
-	})
-	return res.Newest
 }
 
 func nodeInstallCmd(p *workspace.Project) string {
@@ -494,6 +508,46 @@ func scanNodeGlobals(ctx context.Context, env *Env) []item.Item {
 			regen:   "re-downloaded on next corepack invocation",
 		}); ok {
 			out = append(out, it)
+		}
+	}
+
+	for _, extra := range []struct {
+		dir, kind, name, procName, explain, regen string
+	}{
+		{userCacheDir(env, "pnpm"), "pnpm-meta-cache", "pnpm metadata cache", "pnpm", "Registry metadata and dlx cache kept by pnpm.", "pnpm install (network)"},
+		{userCacheDir(env, "ReactNative"), "react-native-cache", "React Native cache", "metro", "Hermes/codegen/packager cache kept by React Native.", "the next React Native build"},
+		{filepath.Join(env.Home, ".cache", "firebase"), "firebase-cache", "Firebase CLI & emulator cache", "firebase", "Downloaded Firebase emulators and CLI binaries.", "firebase emulators:start (network)"},
+		{filepath.Join(env.Home, ".cache", "prisma"), "prisma-cache", "Prisma engines cache", "prisma", "Downloaded Prisma query and migration engine binaries.", "prisma generate (network)"},
+		{filepath.Join(env.Home, ".cache", "chrome-devtools-mcp"), "chrome-devtools-mcp-cache", "Chrome DevTools MCP cache", "chrome-devtools-mcp", "Browser profile and binary cache for chrome-devtools-mcp.", "recreated on next MCP session"},
+		{filepath.Join(env.Home, ".cache", "pkg"), "pkg-cache", "Vercel pkg binary cache", "pkg", "Prebuilt Node.js base binaries downloaded by pkg.", "pkg build (network)"},
+		{userCacheDir(env, "electron"), "electron-cache", "Electron binary cache", "Electron", "Downloaded Electron runtime zips cached locally.", "electron install (network)"},
+		{userCacheDir(env, "dev.biomejs.biome"), "biome-cache", "Biome linter cache", "biome", "Daemon logs and cache files for Biome.", "the next biome run"},
+	} {
+		if !isDir(extra.dir) {
+			continue
+		}
+		if it, ok := build(env, spec{
+			source: "node", category: item.Node, kind: extra.kind, name: extra.name, path: extra.dir,
+			explain: extra.explain, regen: extra.regen, regrows: true,
+		}); ok {
+			if ps := env.AnyRunning(extra.procName); len(ps) > 0 {
+				it.Add(extra.procName+"_running", item.Live, extra.procName+" is running ("+procs.FormatList(ps, 2)+")")
+			}
+			out = append(out, it)
+		}
+	}
+	if matches, _ := filepath.Glob(userCacheDir(env, "swc-native-*")); len(matches) > 0 {
+		for _, m := range matches {
+			if !isDir(m) {
+				continue
+			}
+			if it, ok := build(env, spec{
+				source: "node", category: item.Node, kind: "swc-cache", name: "SWC compiler cache", path: m,
+				explain: "Native SWC bytecode and transform cache.",
+				regen:   "the next Next.js / SWC build", regrows: true,
+			}); ok {
+				out = append(out, it)
+			}
 		}
 	}
 

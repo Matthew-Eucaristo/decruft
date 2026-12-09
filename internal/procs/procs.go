@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/pathx"
 )
@@ -15,12 +16,17 @@ type Proc struct {
 	Command string
 	Args    string
 	Cwd     string
+
+	realCwd string
+	lowArgs string
+	normCmd string
 }
 
 type Table struct {
 	Procs    []Proc
 	CwdKnown bool
 	SelfPID  int
+	once     sync.Once
 }
 
 func Snapshot() *Table {
@@ -28,7 +34,31 @@ func Snapshot() *Table {
 	if t.SelfPID == 0 {
 		t.SelfPID = os.Getpid()
 	}
+	t.Prepare()
 	return t
+}
+
+func (t *Table) Prepare() {
+	if t == nil {
+		return
+	}
+	t.once.Do(func() {
+		fold := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+		for i := range t.Procs {
+			p := &t.Procs[i]
+			p.normCmd = normCmd(p.Command)
+			if p.Cwd != "" {
+				p.realCwd = pathx.Real(p.Cwd)
+			}
+			if p.Args != "" {
+				if fold {
+					p.lowArgs = strings.ToLower(p.Args)
+				} else {
+					p.lowArgs = p.Args
+				}
+			}
+		}
+	})
 }
 
 func normCmd(name string) string {
@@ -68,6 +98,7 @@ func (t *Table) Matching(names ...string) []Proc {
 	if t == nil || len(names) == 0 {
 		return nil
 	}
+	t.Prepare()
 	want := make(map[string]bool, len(names))
 	for _, n := range names {
 		want[normCmd(n)] = true
@@ -77,7 +108,7 @@ func (t *Table) Matching(names ...string) []Proc {
 		if t.ignored(p) {
 			continue
 		}
-		if want[normCmd(p.Command)] {
+		if want[p.normCmd] {
 			out = append(out, p)
 		}
 	}
@@ -88,6 +119,7 @@ func (t *Table) MatchingArgs(cmdNames []string, argNeedles ...string) []Proc {
 	if t == nil || len(argNeedles) == 0 {
 		return nil
 	}
+	t.Prepare()
 	var want map[string]bool
 	if len(cmdNames) > 0 {
 		want = make(map[string]bool, len(cmdNames))
@@ -95,17 +127,24 @@ func (t *Table) MatchingArgs(cmdNames []string, argNeedles ...string) []Proc {
 			want[normCmd(n)] = true
 		}
 	}
+	lowNeedles := make([]string, len(argNeedles))
+	for i, n := range argNeedles {
+		lowNeedles[i] = strings.ToLower(n)
+	}
 	var out []Proc
 	for _, p := range t.Procs {
 		if t.ignored(p) || p.Args == "" {
 			continue
 		}
-		if want != nil && !want[normCmd(p.Command)] {
+		if want != nil && !want[p.normCmd] {
 			continue
 		}
-		low := strings.ToLower(p.Args)
-		for _, needle := range argNeedles {
-			if strings.Contains(low, strings.ToLower(needle)) {
+		hay := p.lowArgs
+		if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+			hay = strings.ToLower(p.Args)
+		}
+		for _, needle := range lowNeedles {
+			if strings.Contains(hay, needle) {
 				out = append(out, p)
 				break
 			}
@@ -118,6 +157,7 @@ func (t *Table) Inside(dir string) []Proc {
 	if t == nil || dir == "" {
 		return nil
 	}
+	t.Prepare()
 	cleanDir := filepath.Clean(dir)
 	realDir := pathx.Real(dir)
 	fold := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
@@ -130,22 +170,18 @@ func (t *Table) Inside(dir string) []Proc {
 		if t.ignored(p) {
 			continue
 		}
-		if p.Cwd != "" && pathx.SameOrWithin(realDir, pathx.Real(p.Cwd)) {
+		if p.realCwd != "" && pathx.SameOrWithin(realDir, p.realCwd) {
 			out = append(out, p)
 			continue
 		}
-		if p.Args != "" && (argsContainsPath(p.Args, argReal, fold) || (argClean != argReal && argsContainsPath(p.Args, argClean, fold))) {
+		if p.lowArgs != "" && (argsContainsPathFolded(p.lowArgs, argReal) || (argClean != argReal && argsContainsPathFolded(p.lowArgs, argClean))) {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func argsContainsPath(args, dir string, fold bool) bool {
-	hay := args
-	if fold {
-		hay = strings.ToLower(hay)
-	}
+func argsContainsPathFolded(hay, dir string) bool {
 	idx := strings.Index(hay, dir)
 	if idx < 0 {
 		return false

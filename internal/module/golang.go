@@ -106,6 +106,26 @@ func scanGo(ctx context.Context, env *Env) Result {
 			r.Items = append(r.Items, it)
 		}
 	}
+	for _, extra := range []struct {
+		dir, kind, name, procName, explain, regen string
+	}{
+		{userCacheDir(env, "staticcheck"), "staticcheck-cache", "staticcheck cache", "staticcheck", "Cached static analysis facts for Go staticcheck.", "the next staticcheck run"},
+		{userCacheDir(env, "goimports"), "goimports-cache", "goimports cache", "goimports", "Cached package index used by goimports.", "the next goimports run"},
+		{userCacheDir(env, "govulncheck"), "govulncheck-cache", "govulncheck cache", "govulncheck", "Cached Go vulnerability database queries.", "the next govulncheck run"},
+	} {
+		if !isDir(extra.dir) {
+			continue
+		}
+		if it, ok := build(env, spec{
+			source: "go", category: item.Go, kind: extra.kind, name: extra.name, path: extra.dir,
+			explain: extra.explain, regen: extra.regen, regrows: true,
+		}); ok {
+			if ps := env.AnyRunning(extra.procName); len(ps) > 0 {
+				it.Add(extra.procName+"_running", item.Live, extra.procName+" is running ("+procs.FormatList(ps, 2)+")")
+			}
+			r.Items = append(r.Items, it)
+		}
+	}
 	return r
 }
 

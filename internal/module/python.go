@@ -127,7 +127,7 @@ func scanPython(ctx context.Context, env *Env) Result {
 	// 2. Python project artifacts (virtualenvs and ephemeral caches)
 	if env.Workspace != nil {
 		for _, p := range env.Workspace.Projects {
-			if !p.HasEco(workspace.EcoPython) {
+			if !p.HasEco(workspace.EcoPython) || env.Workspace.InsideWorktree(p.Path) {
 				continue
 			}
 			projProcs := env.ProcsInside(p.Path)
@@ -185,19 +185,64 @@ func scanPython(ctx context.Context, env *Env) Result {
 		}
 	}
 
-	// 3. Hugging Face cache (integrated into Python & ML)
+	// 3. Hugging Face cache (integrated into Python & ML, with offline fallback when hf CLI is absent)
 	if env.CheckKind == "" || env.CheckKind == "hf-prune" || env.CheckKind == "hf-repo" {
 		hfRes := scanHuggingFaceInto(ctx, env, "python", item.Python)
 		r.Items = append(r.Items, hfRes.Items...)
 		r.Warnings = append(r.Warnings, hfRes.Warnings...)
+		if len(hfRes.Items) == 0 {
+			if hub := hubCache(env); isDir(hub) {
+				for _, d := range subdirs(hub) {
+					base := filepath.Base(d)
+					if !strings.HasPrefix(base, "models--") && !strings.HasPrefix(base, "datasets--") && !strings.HasPrefix(base, "spaces--") {
+						continue
+					}
+					label := strings.ReplaceAll(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(base, "models--"), "datasets--"), "spaces--"), "--", "/")
+					if it, ok := build(env, spec{
+						source: "python", category: item.Python, kind: "hf-repo",
+						name: "Hugging Face · " + label, path: d, level: item.Review,
+						explain: "Cached Hugging Face model or dataset folder.",
+						regen:   "re-downloaded on next use (network)",
+					}); ok {
+						r.Items = append(r.Items, it)
+					}
+				}
+			}
+		}
 	}
 
-	// 4. Ollama local models
+	// 4. Ollama local models & LM Studio / llama.cpp / Jan / GPT4All
 	if env.CheckKind == "" || env.CheckKind == "ollama-model" {
 		r.Items = append(r.Items, scanOllama(ctx, env)...)
 	}
+	for _, lmBase := range []string{
+		filepath.Join(env.Home, ".lmstudio", "models"),
+		filepath.Join(env.Home, ".cache", "lm-studio", "models"),
+	} {
+		if !isDir(lmBase) {
+			continue
+		}
+		lmRunning := env.AnyRunning("LM Studio", "lms")
+		for _, pub := range subdirs(lmBase) {
+			for _, modelDir := range subdirs(pub) {
+				if it, ok := build(env, spec{
+					source: "python", category: item.Python, kind: "lmstudio-model",
+					name: "LM Studio model · " + filepath.Base(pub) + "/" + filepath.Base(modelDir), path: modelDir,
+					level:   item.Review,
+					explain: "Local GGUF/MLX model weights downloaded by LM Studio.",
+					regen:   "re-download in LM Studio (network)",
+				}); ok {
+					if len(lmRunning) > 0 {
+						it.Add("lmstudio_running", item.Live, "LM Studio is running ("+procs.FormatList(lmRunning, 2)+")")
+					}
+					r.Items = append(r.Items, it)
+				}
+			}
+		}
+		break
+	}
 
-	// 5. PyTorch, Whisper, Keras, MLX caches
+	// 5. PyTorch, Whisper, Keras, MLX, llama.cpp, puccinialin, pre-commit, ruff, pipx caches
 	torchDir := env.Getenv("TORCH_HOME")
 	if torchDir == "" {
 		torchDir = filepath.Join(env.Home, ".cache", "torch")
@@ -210,7 +255,14 @@ func scanPython(ctx context.Context, env *Env) Result {
 		{filepath.Join(env.Home, ".cache", "whisper"), "whisper-cache", "OpenAI Whisper models", "Downloaded Whisper speech-to-text checkpoints.", item.Review},
 		{filepath.Join(env.Home, ".keras", "models"), "keras-models", "Keras cached models", "Downloaded Keras pretrained model weights.", item.Review},
 		{filepath.Join(env.Home, ".cache", "mlx"), "mlx-cache", "MLX cache", "Cached Apple MLX compilation artifacts and downloads.", item.Review},
+		{userCacheDir(env, "llama.cpp"), "llamacpp-cache", "llama.cpp model cache", "Downloaded GGUF models cached by llama.cpp.", item.Review},
+		{filepath.Join(env.Home, ".cache", "gpt4all"), "gpt4all-models", "GPT4All models", "Downloaded local LLM weights for GPT4All.", item.Review},
+		{filepath.Join(env.Home, ".cache", "fastembed"), "fastembed-cache", "FastEmbed ONNX models", "Cached local embedding models for FastEmbed.", item.Review},
 		{filepath.Join(env.Home, ".cache", "matplotlib"), "matplotlib-cache", "Matplotlib font cache", "Cached font metrics built by Matplotlib.", item.Safe},
+		{userCacheDir(env, "puccinialin"), "puccinialin-cache", "Puccinialin / Maturin wheel cache", "Cached Rust/Python cross-build toolchain artifacts.", item.Safe},
+		{filepath.Join(env.Home, ".cache", "pre-commit"), "pre-commit-cache", "pre-commit hook environments", "Cached virtual environments created by pre-commit.", item.Safe},
+		{userCacheDir(env, "ruff"), "ruff-global-cache", "Ruff global cache", "Global lint/format cache kept by Ruff.", item.Safe},
+		{filepath.Join(env.Home, ".local", "pipx", ".cache"), "pipx-cache", "pipx download cache", "Cached packages downloaded by pipx.", item.Safe},
 	} {
 		if !isDir(ml.dir) {
 			continue

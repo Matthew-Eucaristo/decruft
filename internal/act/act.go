@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/format"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
@@ -90,13 +91,14 @@ type Step struct {
 }
 
 type Executor struct {
-	Mode        Mode
-	Home        string
-	Env         *module.Env
-	Modules     []module.Module
-	Run         func(ctx context.Context, extraEnv []string, argv []string) error
-	Free        func(path string) int64
-	MoveToTrash func(path string) error
+	Mode            Mode
+	Home            string
+	Env             *module.Env
+	Modules         []module.Module
+	Run             func(ctx context.Context, extraEnv []string, argv []string) error
+	Free            func(path string) int64
+	MoveToTrash     func(path string) error
+	lastProcRefresh time.Time
 }
 
 func Plan(items []item.Item) []Step {
@@ -160,8 +162,10 @@ func (e *Executor) check(ctx context.Context, it item.Item) (item.Item, string) 
 	env := *e.Env
 	env.CheckPath = it.Path
 	env.CheckKind = it.Kind
-	if env.Running == nil && env.OS != "test" {
-		env.RefreshProcs()
+	if env.Running == nil && env.OS != "test" && time.Since(e.lastProcRefresh) > 750*time.Millisecond {
+		e.Env.RefreshProcs()
+		env.Procs = e.Env.Procs
+		e.lastProcRefresh = time.Now()
 	}
 	env.Measure = func(p string) module.Measured {
 		if _, err := os.Lstat(p); err != nil {
@@ -286,6 +290,13 @@ func removeTree(path string) error {
 	return os.RemoveAll(path)
 }
 
+var allowedDepth2CacheRoots = map[string]bool{
+	".cache": true, ".m2": true, ".ivy2": true, ".gradle": true,
+	".keras": true, ".hex": true, ".conan2": true, ".cabal": true,
+	".opam": true, ".julia": true, ".npm": true, ".cargo": true,
+	".rustup": true, ".nuget": true, "scoop": true,
+}
+
 func (e *Executor) guard(path string) error {
 	if path == "" || !filepath.IsAbs(path) {
 		return errors.New("not an absolute path")
@@ -294,7 +305,11 @@ func (e *Executor) guard(path string) error {
 		return errors.New("outside the home folder")
 	}
 	rel, err := filepath.Rel(e.Home, path)
-	if err != nil || len(strings.Split(rel, string(filepath.Separator))) < 3 {
+	if err != nil {
+		return errors.New("too close to the home folder to remove")
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) < 2 || (len(parts) == 2 && !allowedDepth2CacheRoots[parts[0]]) {
 		return errors.New("too close to the home folder to remove")
 	}
 	fi, err := os.Lstat(path)

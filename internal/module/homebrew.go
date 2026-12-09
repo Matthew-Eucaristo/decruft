@@ -32,10 +32,27 @@ func scanHomebrew(ctx context.Context, env *Env) Result {
 	if err != nil {
 		return r
 	}
-	if out, err := env.Output(ctx, nil, brew, "autoremove", "-n"); err != nil {
-		r.Warnings = append(r.Warnings, "brew autoremove -n: "+err.Error())
-	} else if names := autoremoveNames(string(out)); len(names) > 0 {
-		r.Items = append(r.Items, autoremoveItem(ctx, env, brew, names))
+	if env.CheckKind == "" || env.CheckKind == "brew-autoremove" {
+		if out, err := env.Output(ctx, nil, brew, "autoremove", "-n"); err != nil {
+			r.Warnings = append(r.Warnings, "brew autoremove -n: "+err.Error())
+		} else if names := autoremoveNames(string(out)); len(names) > 0 {
+			r.Items = append(r.Items, autoremoveItem(ctx, env, brew, names))
+		}
+	}
+	if env.CheckKind == "brew-autoremove" {
+		return r
+	}
+	if env.CheckKind == "brew-cleanup" {
+		it, _ := build(env, spec{
+			source: "homebrew", category: item.Homebrew, kind: "brew-cleanup",
+			name: "Old versions, downloads and logs",
+			argv: []string{brew, "cleanup", "--prune=all"}, env: Quiet,
+			explain: "Old formula versions, cached downloads and logs Homebrew no longer needs.",
+			regen:   "brew downloads a bottle again when you reinstall or upgrade", regrows: true,
+		})
+		it.Bytes, it.Frees = 1, 1
+		r.Items = append(r.Items, it)
+		return r
 	}
 	walk, cancel := context.WithTimeout(ctx, brewCleanupTimeout)
 	defer cancel()

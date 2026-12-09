@@ -392,7 +392,59 @@ func (m *Model) warningLine() string {
 
 // --- list --------------------------------------------------------------------
 
-func (m *Model) listItems() []*item.Item { return m.catItems(m.listCat) }
+func (m *Model) listItems() []*item.Item {
+	var base []*item.Item
+	if m.listCat < 0 {
+		for i := range m.items {
+			base = append(base, &m.items[i])
+		}
+	} else {
+		base = m.catItems(m.listCat)
+	}
+	q := strings.ToLower(strings.TrimSpace(m.query))
+	var out []*item.Item
+	for _, it := range base {
+		if m.levelFilter != "" && it.Level != m.levelFilter {
+			continue
+		}
+		if q != "" && !matchesQuery(it, q) {
+			continue
+		}
+		out = append(out, it)
+	}
+	switch m.sortBy {
+	case 1:
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].Level.Rank() != out[j].Level.Rank() {
+				return out[i].Level.Rank() < out[j].Level.Rank()
+			}
+			return out[i].Size() > out[j].Size()
+		})
+	case 2:
+		sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	default:
+		if m.listCat < 0 {
+			sort.SliceStable(out, func(i, j int) bool { return out[i].Size() > out[j].Size() })
+		}
+	}
+	return out
+}
+
+func matchesQuery(it *item.Item, q string) bool {
+	if strings.Contains(strings.ToLower(it.Name), q) ||
+		strings.Contains(strings.ToLower(it.Path), q) ||
+		strings.Contains(strings.ToLower(it.Kind), q) ||
+		strings.Contains(strings.ToLower(string(it.Level)), q) ||
+		strings.Contains(strings.ToLower(it.Category.String()), q) {
+		return true
+	}
+	for _, r := range it.Reasons {
+		if strings.Contains(strings.ToLower(r.Detail), q) {
+			return true
+		}
+	}
+	return false
+}
 
 func (m *Model) listItem() *item.Item {
 	its := m.listItems()
@@ -405,11 +457,36 @@ func (m *Model) listItem() *item.Item {
 
 func (m *Model) listLines() []string {
 	its := m.listItems()
-	c := m.listCat
-	lines := []string{"", fmt.Sprintf("  %s %s  %s  %s", m.swatch(c), heading.Render(c.String()),
-		bold.Render(format.Bytes(m.catBytes(c))), faint.Render(fmt.Sprintf("%d item%s", len(its), plural(len(its)))))}
+	var title string
+	if m.listCat < 0 {
+		var total int64
+		for _, it := range its {
+			if m.status[it.ID] != done {
+				total += max(it.Size(), 0)
+			}
+		}
+		title = fmt.Sprintf("  %s  %s  %s", heading.Render("All categories"), bold.Render(format.Bytes(total)),
+			faint.Render(fmt.Sprintf("%d item%s", len(its), plural(len(its)))))
+	} else {
+		c := m.listCat
+		title = fmt.Sprintf("  %s %s  %s  %s", m.swatch(c), heading.Render(c.String()),
+			bold.Render(format.Bytes(m.catBytes(c))), faint.Render(fmt.Sprintf("%d item%s", len(its), plural(len(its)))))
+	}
+	if m.levelFilter != "" {
+		title += "  " + levelStyle(m.levelFilter).Render("["+string(m.levelFilter)+"]")
+	}
+	sortLabels := []string{"size", "safety", "name"}
+	if m.sortBy > 0 {
+		title += "  " + cyan.Render("sort:"+sortLabels[m.sortBy])
+	}
+	if m.searching {
+		title += "  " + yellow.Render("/"+m.query+"▌")
+	} else if m.query != "" {
+		title += "  " + yellow.Render("/"+m.query)
+	}
+	lines := []string{"", title}
 	if len(its) == 0 {
-		return append(lines, "", "  "+faint.Render("Nothing left here."))
+		return append(lines, "", "  "+faint.Render("No matching items."))
 	}
 	bw := 12
 	if m.width < 80 {
@@ -609,11 +686,14 @@ func (m *Model) keyHints() string {
 	var keys []k
 	switch m.screen {
 	case listing:
-		keys = []k{{"↑↓ move", 4}, {"space select", 0}, {"s safe", 2}, {"a all", 3}, {"enter clean", 0}, {"t treemap", 1}, {"← back", 1}, {"? help", 0}, {"q quit", 0}}
+		if m.searching {
+			return faint.Render("  type to filter  ·  enter apply  ·  esc clear")
+		}
+		keys = []k{{"↑↓ move", 4}, {"space select", 0}, {"/ search", 1}, {"f filter", 2}, {"S sort", 3}, {"s safe", 2}, {"a all", 3}, {"enter clean", 0}, {"t treemap", 2}, {"← back", 1}, {"? help", 0}, {"q quit", 0}}
 	case treemap:
 		keys = []k{{"←↑↓→ move", 3}, {"enter zoom in", 0}, {"esc zoom out", 1}, {"space select", 0}, {"c clean", 0}, {"t list", 2}, {"? help", 0}, {"q quit", 0}}
 	default:
-		keys = []k{{"↑↓ move", 4}, {"enter open", 0}, {"space select", 1}, {"s select safe", 0}, {"c clean", 0}, {"t treemap", 1}, {"R rescan", 5}, {"? help", 0}, {"q quit", 0}}
+		keys = []k{{"↑↓ move", 4}, {"enter open", 0}, {"space select", 1}, {"/ search", 1}, {"s select safe", 0}, {"c clean", 0}, {"t treemap", 1}, {"R rescan", 5}, {"? help", 0}, {"q quit", 0}}
 	}
 	for drop := 6; ; drop-- {
 		var keep []string
@@ -749,7 +829,7 @@ func (m *Model) legendLines() []string {
 	out = append(out, "")
 	para("  ", bold.Render("FREES")+" is what removal frees right away: on APFS, blocks shared with clones and snapshots are left out. "+cyan.Render("↺")+" marks caches that come back as you work.")
 	out = append(out, "")
-	para("  ", bold.Render("Keys")+"  enter opens a category · space selects · s selects every safe item · a selects all in a list · c (or enter in a list) shows the plan · t treemap · R rescans · q quits")
+	para("  ", bold.Render("Keys")+"  enter opens a category · space selects · / searches all items · f cycles safety filter · S cycles sort (size/safety/name) · s selects every safe item · a selects all in a list · c (or enter in a list) shows the plan · t treemap · R rescans · q quits")
 	notes := append([]string(nil), m.warnings...)
 	if m.dupes > 0 {
 		notes = append(notes, inventory.DedupeNote(m.dupes))

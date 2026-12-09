@@ -57,11 +57,20 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.running {
 		return m, nil // look around, but no new selections mid-run
 	}
+	if m.searching {
+		return m.searchKey(msg)
+	}
 	switch k {
 	case "R":
 		return m, m.startScan()
+	case "/":
+		if m.screen == overview {
+			m.listCat = -1
+		}
+		m.screen, m.searching, m.listCursor, m.listOffset = listing, true, 0, 0
+		return m, nil
 	case "s":
-		inList := m.screen == listing
+		inList := m.screen == listing && m.listCat >= 0
 		m.selectWhere(func(it *item.Item) bool { return it.Auto() && (!inList || it.Category == m.listCat) })
 		return m, nil
 	case "c":
@@ -74,6 +83,29 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.treemapKey(k)
 	}
 	return m.overviewKey(k)
+}
+
+func (m *Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	k := msg.String()
+	switch k {
+	case "enter":
+		m.searching = false
+		m.listCursor, m.listOffset = 0, 0
+	case "esc":
+		m.searching, m.query = false, ""
+		m.listCursor, m.listOffset = 0, 0
+	case "backspace":
+		if r := []rune(m.query); len(r) > 0 {
+			m.query = string(r[:len(r)-1])
+			m.listCursor, m.listOffset = 0, 0
+		}
+	default:
+		if msg.Text != "" && msg.Mod == 0 {
+			m.query += msg.Text
+			m.listCursor, m.listOffset = 0, 0
+		}
+	}
+	return m, nil
 }
 
 func (m *Model) confirm() (tea.Model, tea.Cmd) {
@@ -167,6 +199,12 @@ func (m *Model) listKey(k string) (tea.Model, tea.Cmd) {
 		}
 	case "a":
 		m.toggle(its)
+	case "f":
+		m.levelFilter = nextLevelFilter(m.levelFilter)
+		m.listCursor, m.listOffset = 0, 0
+	case "S":
+		m.sortBy = (m.sortBy + 1) % 3
+		m.listCursor, m.listOffset = 0, 0
 	case "enter":
 		return m.confirm()
 	case "t":
@@ -175,9 +213,31 @@ func (m *Model) listKey(k string) (tea.Model, tea.Cmd) {
 			m.tmKey = it.ID
 		}
 	case "esc", "left", "h", "backspace":
-		m.curCat, m.moved, m.screen = m.listCat, true, overview
+		if m.query != "" || m.levelFilter != "" {
+			m.query, m.levelFilter = "", ""
+			m.listCursor, m.listOffset = 0, 0
+			return m, nil
+		}
+		if m.listCat >= 0 {
+			m.curCat = m.listCat
+		}
+		m.moved, m.screen = true, overview
 	}
 	return m, nil
+}
+
+func nextLevelFilter(cur item.Level) item.Level {
+	switch cur {
+	case "":
+		return item.Safe
+	case item.Safe:
+		return item.Review
+	case item.Review:
+		return item.Live
+	case item.Live:
+		return item.Protected
+	}
+	return ""
 }
 
 func (m *Model) treemapKey(k string) (tea.Model, tea.Cmd) {

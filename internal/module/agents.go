@@ -86,6 +86,9 @@ func agentPaths(env *Env) []agentData {
 	}, {
 		kind: "devin-data", name: "Devin CLI state & sessions", path: filepath.Join(dataHome, "devin"),
 		how: "managed by Devin CLI / Devin Desktop; inspect before removing",
+	}, {
+		kind: "devin-app", name: "Devin Desktop app data", path: userDataDir(env, "Devin"),
+		how: "managed by Devin Desktop; inspect before removing",
 	}}
 	for _, ed := range editors(env) {
 		for _, ext := range []struct{ id, name, how string }{

@@ -78,10 +78,14 @@ type Model struct {
 	// navigation
 	screen, back screen
 	curCat       item.Category
-	moved        bool // the user moved the cursor; until then it follows the top row
-	listCat      item.Category
+	moved        bool          // the user moved the cursor; until then it follows the top row
+	listCat      item.Category // -1: all categories (global search)
 	listCursor   int
 	listOffset   int
+	searching    bool
+	query        string
+	levelFilter  item.Level    // "": all
+	sortBy       int           // 0: size, 1: safety, 2: name
 	tmCat        item.Category // -1: all categories
 	tmKey        string        // the tile under the cursor: a category key or an item ID
 

@@ -97,20 +97,27 @@ func scanWindows(_ context.Context, env *Env) Result {
 		}
 	}
 
-	// WSL2 virtual disks (ext4.vhdx) — shown with safe compaction instructions
+	// Windows CrashDumps
+	if dumps := filepath.Join(localApp, "CrashDumps"); isDir(dumps) {
+		if it, ok := build(env, spec{
+			source: "system", category: item.System, kind: "windows-crashdumps",
+			name: "Windows crash dumps", path: dumps,
+			explain: "Application crash minidumps saved in LocalAppData\\CrashDumps.",
+			regen:   "only recreated if an app crashes again",
+		}); ok {
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	// WSL2 virtual disks (ext4.vhdx) — distros + Docker Desktop WSL2 data disk
 	wslRunning := env.AnyRunning("vmmem", "vmmemWSL", "wsl", "wslhost")
-	for _, pkgDir := range subdirs(filepath.Join(localApp, "Packages")) {
-		vhdx := filepath.Join(pkgDir, "LocalState", "ext4.vhdx")
+	addVHDX := func(vhdx, label string) {
 		if fi, err := os.Lstat(vhdx); err == nil && fi.Mode().IsRegular() {
-			distro := filepath.Base(pkgDir)
-			if i := strings.IndexByte(distro, '_'); i > 0 {
-				distro = distro[:i]
-			}
 			if it, ok := build(env, spec{
 				source: "system", category: item.Containers, kind: "wsl-vhdx",
-				name: "WSL2 virtual disk · " + distro, path: vhdx,
+				name: "WSL2 virtual disk · " + label, path: vhdx,
 				level:   item.Protected,
-				explain: "Sparse ext4 virtual disk for a WSL2 Linux distribution (grows automatically, rarely shrinks on its own).",
+				explain: "Sparse ext4 virtual disk for WSL2 (grows automatically, rarely shrinks on its own).",
 			}); ok {
 				it.Action = item.Action{Kind: item.Manual, How: "run `wsl --shutdown`, then compact with `Optimize-VHD -Path <vhdx> -Mode Full` (Admin PowerShell) or `wsl --manage <distro> --set-sparse true`"}
 				it.Add("wsl_disk", item.Protected, "contains the Linux filesystem; compact instead of deleting")
@@ -120,6 +127,16 @@ func scanWindows(_ context.Context, env *Env) Result {
 				r.Items = append(r.Items, it)
 			}
 		}
+	}
+	for _, pkgDir := range subdirs(filepath.Join(localApp, "Packages")) {
+		distro := filepath.Base(pkgDir)
+		if i := strings.IndexByte(distro, '_'); i > 0 {
+			distro = distro[:i]
+		}
+		addVHDX(filepath.Join(pkgDir, "LocalState", "ext4.vhdx"), distro)
+	}
+	for _, sub := range subdirs(filepath.Join(localApp, "Docker", "wsl")) {
+		addVHDX(filepath.Join(sub, "ext4.vhdx"), "Docker "+filepath.Base(sub))
 	}
 	return r
 }

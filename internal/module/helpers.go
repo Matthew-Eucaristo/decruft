@@ -30,6 +30,12 @@ type spec struct {
 // build turns a spec into a sized, sealed item. An empty or missing
 // directory yields ok == false: nothing to offer.
 func build(env *Env, s spec, evidence ...string) (item.Item, bool) {
+	it, _, ok := buildMeasured(env, s, evidence...)
+	return it, ok
+}
+
+func buildMeasured(env *Env, s spec, evidence ...string) (item.Item, Measured, bool) {
+	var m Measured
 	it := item.Item{
 		ID:         item.ID(s.source, s.kind+"\x00"+s.path+"\x00"+strings.Join(s.argv, " ")),
 		Source:     s.source,
@@ -54,9 +60,9 @@ func build(env *Env, s spec, evidence ...string) (item.Item, bool) {
 		it.Action.Kind = item.Folder
 	}
 	if s.path != "" {
-		m := env.Measure(s.path)
+		m = env.Measure(s.path)
 		if m.Missing || m.Bytes == 0 {
-			return it, false
+			return it, m, false
 		}
 		it.Bytes, it.Frees = m.Bytes, m.Frees
 		if m.Unreadable {
@@ -68,7 +74,7 @@ func build(env *Env, s spec, evidence ...string) (item.Item, bool) {
 		evidence = append(evidence, identity(s.path))
 	}
 	it.Evidence = evidence
-	return it, true
+	return it, m, true
 }
 
 // identity is a directory's device and inode, so a folder replaced between

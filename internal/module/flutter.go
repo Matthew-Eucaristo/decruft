@@ -19,7 +19,7 @@ func scanFlutter(_ context.Context, env *Env) Result {
 
 	if env.Workspace != nil {
 		for _, p := range env.Workspace.Projects {
-			if !p.HasEco(workspace.EcoFlutter) && !p.HasEco(workspace.EcoDart) {
+			if (!p.HasEco(workspace.EcoFlutter) && !p.HasEco(workspace.EcoDart)) || env.Workspace.InsideWorktree(p.Path) {
 				continue
 			}
 			projProcs := env.ProcsInside(p.Path)

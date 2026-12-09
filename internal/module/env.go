@@ -113,6 +113,7 @@ func (e *Env) IsRunning(names ...string) bool {
 // Measured is a sized tree.
 type Measured struct {
 	Bytes, Frees int64
+	Newest       time.Time
 	Unreadable   bool // part of it could not be read; sizes are a lower bound
 	Missing      bool
 }
@@ -185,8 +186,26 @@ func measure(path string) Measured {
 	if _, err := os.Lstat(path); err != nil {
 		return Measured{Bytes: 0, Frees: 0, Missing: errors.Is(err, os.ErrNotExist)}
 	}
-	r := size.Measure(path, size.Options{})
-	return Measured{Bytes: r.Size.Allocated, Frees: r.Size.Exclusive(), Unreadable: r.Unreadable > 0}
+	opts := size.Options{CheckClones: mayHaveAPFSClones(path)}
+	if filepath.Base(path) == "node_modules" {
+		opts.SkipNewest = func(rel string, _ bool) bool {
+			return rel == ".cache" || rel == ".vite" || strings.HasPrefix(rel, ".cache/") || strings.HasPrefix(rel, ".vite/")
+		}
+	}
+	r := size.Measure(path, opts)
+	return Measured{Bytes: r.Size.Allocated, Frees: r.Size.Exclusive(), Newest: r.Newest, Unreadable: r.Unreadable > 0}
+}
+
+func mayHaveAPFSClones(path string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	base := filepath.Base(path)
+	if base == "node_modules" {
+		return true
+	}
+	low := strings.ToLower(filepath.ToSlash(path))
+	return strings.Contains(low, "worktree") || strings.Contains(low, "/pnpm/") || strings.Contains(low, "/.bun/")
 }
 
 // Module is one built-in area.

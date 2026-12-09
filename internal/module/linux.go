@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
@@ -76,6 +77,49 @@ func scanLinux(ctx context.Context, env *Env) Result {
 		if it, ok := build(env, spec{source: "system", category: item.System, kind: "dnf-cache", name: "dnf package cache",
 			path: "/var/cache/dnf", explain: "Metadata and RPM packages cached by dnf."}); ok {
 			sudo(&it, "dnf", "clean", "all")
+			r.Items = append(r.Items, it)
+		}
+	}
+	if _, err := env.LookPath("zypper"); err == nil {
+		if it, ok := build(env, spec{source: "system", category: item.System, kind: "zypper-cache", name: "zypper package cache",
+			path: "/var/cache/zypp", explain: "Metadata and RPM packages cached by openSUSE zypper."}); ok {
+			sudo(&it, "zypper", "clean", "--all")
+			r.Items = append(r.Items, it)
+		}
+	}
+	if _, err := env.LookPath("apk"); err == nil {
+		if it, ok := build(env, spec{source: "system", category: item.System, kind: "apk-cache", name: "Alpine apk cache",
+			path: "/var/cache/apk", explain: "Downloaded Alpine Linux apk packages."}); ok {
+			sudo(&it, "apk", "cache", "clean")
+			r.Items = append(r.Items, it)
+		}
+	}
+	for _, aur := range []struct{ name, dir string }{
+		{"yay", filepath.Join(env.Home, ".cache", "yay")},
+		{"paru", filepath.Join(env.Home, ".cache", "paru", "clone")},
+	} {
+		if !isDir(aur.dir) {
+			continue
+		}
+		if it, ok := build(env, spec{
+			source: "system", category: item.System, kind: aur.name + "-cache",
+			name: aur.name + " AUR build cache", path: aur.dir,
+			explain: "Cloned PKGBUILDs and built packages cached by " + aur.name + ".",
+			regen:   aur.name + " re-clones on next upgrade (network)", regrows: true,
+		}); ok {
+			if env.IsRunning(aur.name, "makepkg") {
+				it.Add("aur_running", item.Live, aur.name+"/makepkg is running")
+			}
+			r.Items = append(r.Items, it)
+		}
+	}
+	if thumbs := filepath.Join(env.Home, ".cache", "thumbnails"); isDir(thumbs) {
+		if it, ok := build(env, spec{
+			source: "system", category: item.System, kind: "linux-thumbnails",
+			name: "Desktop thumbnail cache", path: thumbs,
+			explain: "Freedesktop file-manager thumbnail images.",
+			regen:   "regenerated automatically by your file manager", regrows: true,
+		}); ok {
 			r.Items = append(r.Items, it)
 		}
 	}

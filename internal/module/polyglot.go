@@ -98,7 +98,10 @@ func scanPolyglot(ctx context.Context, env *Env) Result {
 		}
 	}
 
-	if zigCache := userCacheDir(env, "zig"); isDir(zigCache) {
+	for _, zigCache := range uniqueDirs(filepath.Join(env.Home, ".cache", "zig"), userCacheDir(env, "zig")) {
+		if !isDir(zigCache) {
+			continue
+		}
 		if it, ok := build(env, spec{
 			source: "polyglot", category: item.Packages, kind: "zig-cache",
 			name: "Zig global cache", path: zigCache,
@@ -107,6 +110,32 @@ func scanPolyglot(ctx context.Context, env *Env) Result {
 		}); ok {
 			if ps := env.AnyRunning("zig"); len(ps) > 0 {
 				it.Add("zig_running", item.Live, "zig is running")
+			}
+			r.Items = append(r.Items, it)
+		}
+	}
+
+	for _, extra := range []struct {
+		dir, kind, name, procName, explain, regen string
+		level                                     item.Level
+	}{
+		{userCacheDir(env, "arduino"), "arduino-cache", "Arduino build & board cache", "arduino-cli", "Cached Arduino cores, libraries and build outputs.", "the next Arduino compile", item.Safe},
+		{userCacheDir(env, "dotslash"), "dotslash-cache", "DotSlash binary cache", "dotslash", "Downloaded tool binaries cached by Meta DotSlash.", "re-downloaded on next dotslash invocation", item.Safe},
+		{filepath.Join(env.Home, ".terraform.d", "plugin-cache"), "terraform-cache", "Terraform provider plugin cache", "terraform", "Cached Terraform/OpenTofu provider binaries.", "terraform init (network)", item.Review},
+		{filepath.Join(env.Home, ".cabal", "store"), "cabal-store", "Haskell Cabal package store", "cabal", "Compiled Haskell packages in ~/.cabal/store.", "cabal build (slow once)", item.Review},
+		{filepath.Join(env.Home, ".opam", "download-cache"), "opam-cache", "OCaml opam download cache", "opam", "Cached OCaml source tarballs kept by opam.", "opam install (network)", item.Safe},
+		{filepath.Join(env.Home, ".julia", "compiled"), "julia-compiled", "Julia precompiled cache", "julia", "Precompiled Julia package images.", "Julia precompiles automatically on next import", item.Safe},
+		{userCacheDir(env, "mise"), "mise-cache", "mise download cache", "mise", "Cached tool downloads kept by mise.", "mise install (network)", item.Safe},
+	} {
+		if !isDir(extra.dir) {
+			continue
+		}
+		if it, ok := build(env, spec{
+			source: "polyglot", category: item.Packages, kind: extra.kind, name: extra.name, path: extra.dir,
+			level: extra.level, explain: extra.explain, regen: extra.regen, regrows: true,
+		}); ok {
+			if ps := env.AnyRunning(extra.procName); len(ps) > 0 {
+				it.Add(extra.procName+"_running", item.Live, extra.procName+" is running ("+procs.FormatList(ps, 2)+")")
 			}
 			r.Items = append(r.Items, it)
 		}
@@ -184,10 +213,26 @@ func scanPolyglot(ctx context.Context, env *Env) Result {
 	// 7. Polyglot project artifacts (.NET, PHP, Ruby, SwiftPM on non-darwin, CMake, Zig, Elixir, Godot, Unity)
 	if env.Workspace != nil {
 		for _, p := range env.Workspace.Projects {
+			if env.Workspace.InsideWorktree(p.Path) {
+				continue
+			}
 			r.Items = append(r.Items, scanPolyglotProject(ctx, env, p, now)...)
 		}
 	}
 	return r
+}
+
+func uniqueDirs(dirs ...string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range dirs {
+		c := filepath.Clean(d)
+		if d != "" && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func scanBrowserCaches(env *Env) []item.Item {
