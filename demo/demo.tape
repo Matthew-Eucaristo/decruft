@@ -11,7 +11,7 @@ Set TypingSpeed 45ms
 Set Framerate 12
 
 Hide
-Type "source demo/setup.sh" Enter
+Type "exec bash --norc --noprofile -c 'source demo/setup.sh'" Enter
 Sleep 45s
 Type "clear" Enter
 Sleep 500ms
@@ -26,7 +26,6 @@ Down Sleep 1.6s
 Type "G" Sleep 2.2s
 Escape Sleep 700ms
 
-# Flutter: items found by flutterkill, handed back to it to clean.
 Down Down Down Down Down Down Sleep 600ms
 Enter Sleep 2.4s
 Escape Sleep 600ms
@@ -48,5 +47,5 @@ Type "x" Sleep 2.8s
 Type "q" Sleep 4s
 
 Hide
-Type "cd / && hdiutil detach -quiet /tmp/decruft-demo/home; rm -rf /tmp/decruft-demo" Enter
+Type "cd / && hdiutil detach -quiet /tmp/decruft-demo/home && rm -rf /tmp/decruft-demo" Enter
 Sleep 3s

@@ -3,28 +3,18 @@
 # (on macOS a small APFS disk image, so free space and the Trash are the
 # image's own), Go caches, Xcode DerivedData and simulators, Homebrew
 # leftovers, package caches, Node, Rust and Flutter projects, Cargo's caches,
-# rustup toolchains and an agent worktree. Stand-in brew/xcrun/pod/uv/pip3/
-# rustup answer from these fixtures and act only on them; go, git and the
-# family tools are the real ones (rustkill is built from ../rustkill when it
-# is not installed). Nothing from the real machine appears in the recording.
+# rustup toolchains and an agent worktree.
 # Usage: source demo/setup.sh   (from the repository root)
 # Remove: hdiutil detach /tmp/decruft-demo/home (macOS); rm -rf /tmp/decruft-demo
 set -e
 
 DEMO="$(cd /tmp && pwd -P)/decruft-demo"
-[ -d "$DEMO/home" ] && command -v hdiutil >/dev/null && { hdiutil detach -quiet "$DEMO/home" 2>/dev/null || true; }
-[ -d "$DEMO" ] && chmod -R u+w "$DEMO" && rm -rf "$DEMO"
+mkdir -m 700 "$DEMO" || return 1
 mkdir -p "$DEMO/bin" "$DEMO/home"
 go build -trimpath -o "$DEMO/bin/decruft" .
-for t in fell nodekill flutterkill go git; do
+for t in go git; do
   p="$(command -v "$t")" && ln -s "$p" "$DEMO/bin/$t"
 done
-# rustkill: the installed one, else built from a sibling checkout (before its first release).
-if p="$(command -v rustkill)"; then
-  ln -s "$p" "$DEMO/bin/rustkill"
-elif [ -f ../rustkill/go.mod ]; then
-  (cd ../rustkill && go build -trimpath -o "$DEMO/bin/rustkill" .)
-fi
 if command -v hdiutil >/dev/null; then
   hdiutil create -quiet -size 6g -fs APFS -volname demo -type SPARSE "$DEMO/home.sparseimage"
   hdiutil attach -quiet -nobrowse -mountpoint "$DEMO/home" "$DEMO/home.sparseimage"
@@ -185,7 +175,7 @@ cat > "$DEMO/bin/pip3" <<EOF
 #!/bin/sh
 case "\$*" in "cache dir") echo "$H/Library/Caches/pip" ;; "cache purge") rm -rf "$H/Library/Caches/pip/http-v2" ;; esac
 EOF
-chmod +x "$DEMO/bin/"*
+find "$DEMO/bin" -type f -exec chmod +x {} +
 
 # Self-check: every path decruft reports must be inside the fake HOME.
 cd "$H"

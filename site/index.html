@@ -62,7 +62,7 @@
 <!-- Hero -->
 <section class="hero">
   <div class="wrap">
-    <p class="eyebrow"><span class="dot"></span> Open source · MIT · <!--version-->v0.1.0<!--/version--></p>
+    <p class="eyebrow"><span class="dot"></span> Open source · MIT · <!--version-->v0.7.0<!--/version--></p>
     <h1>Your disk, explained.<br><span class="grad">Reclaimed the official way.</span></h1>
     <p class="lede">decruft is the Storage screen developers never got. One scan shows everything your machine has piled up: Xcode simulators, Go and Homebrew caches, Docker, the Android SDK, <code>node_modules</code>, Cargo targets, Flutter builds and forgotten agent worktrees. Then it removes only what you pick, through each tool's own command, and measures what it actually freed.</p>
 
@@ -89,7 +89,7 @@
           <span class="hint-pill" id="try-hint">Try it: press <kbd>s</kbd> then <kbd>c</kbd></span>
         </div>
         <div class="term" id="term" tabindex="0" role="application" aria-roledescription="interactive demo"
-             aria-label="Interactive decruft demo. Arrow keys move, Enter opens a category, t toggles the treemap, s selects every safe item, c cleans, Escape goes back.">
+             aria-label="Interactive decruft demo. Arrow keys move, Enter opens a category, t toggles the treemap, s selects safe items with positive estimates, c cleans, Escape goes back.">
           <noscript><img src="demo.gif" alt="decruft running on a synthetic developer machine" width="1160" height="620"></noscript>
         </div>
         <div class="keys" id="term-keys" aria-label="Demo controls"></div>
@@ -137,7 +137,7 @@
       <article class="card">
         <div class="ico" aria-hidden="true"><svg viewBox="0 0 48 16"><rect x="0" y="2" width="30" height="5" fill="#4a515b"/><rect x="30" y="2" width="18" height="5" fill="#3fbf7f"/><rect x="0" y="9" width="17" height="5" fill="#4a515b"/><rect x="17" y="9" width="31" height="5" fill="#3fbf7f"/></svg></div>
         <h3>Receipt</h3>
-        <p>The bars spring to their new sizes and free space is <em>measured</em> from the disk, before and after. Deleted, trashed, freed-now and delegated are kept apart, because they mean different things.</p>
+        <p>The bars spring to their new sizes and free space is <em>measured</em> from the disk, before and after. The receipt separates deletes, moves to the Trash and official commands.</p>
         <p class="keyline">Under-delivering commands are flagged <span class="warn">claimed, not freed</span></p>
       </article>
     </div>
@@ -146,13 +146,13 @@
       <div class="window">
         <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">The real thing, recorded with VHS</span></div>
         <div class="media" id="recording">
-          <video id="demo-video" muted loop playsinline preload="none" width="1160" height="620" poster="demo-poster.webp" aria-label="decruft scanning a synthetic developer machine, browsing Xcode and Flutter items, zooming the treemap, cleaning every safe item and showing the receipt">
+          <video id="demo-video" muted loop playsinline preload="none" width="1160" height="620" poster="demo-poster.webp" aria-label="decruft scanning a synthetic developer machine, browsing Xcode and Python items, zooming the treemap, cleaning safe items with positive estimates and showing the receipt">
             <source src="demo.mp4" type="video/mp4">
           </video>
           <button class="play" type="button" id="play" aria-label="Play the recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
         </div>
       </div>
-      <figcaption>Scan, browse Xcode, hand Flutter items back to flutterkill, zoom the treemap, clean every safe item, read the receipt. Recorded on a fake HOME built by <code>demo/setup.sh</code>, so nothing in it is from a real machine.</figcaption>
+      <figcaption>Browse Xcode and Python caches, explore the treemap, check the plan and read the receipt. Recorded with synthetic projects and a temporary home folder.</figcaption>
     </figure>
   </div>
 </section>
@@ -186,7 +186,7 @@
       <article class="cat" style="--c:#F59E42">
         <header><i></i><h3>Homebrew</h3></header>
         <ul>
-          <li><span>Old versions, downloads, logs</span><code>brew cleanup --prune=all</code><span class="lv safe">● safe</span></li>
+          <li><span>Old versions, downloads, logs</span><code>HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all</code><span class="lv safe">● safe</span></li>
           <li><span>Unused dependencies</span><code>brew autoremove</code><span class="lv review">▲ review</span></li>
         </ul>
       </article>
@@ -214,27 +214,27 @@
         </ul>
       </article>
       <article class="cat" style="--c:#E8C93A">
-        <header><i></i><h3>Node.js</h3><a class="via" href="https://github.com/Matthew-Eucaristo/nodekill">via nodekill</a></header>
+        <header><i></i><h3>Node.js</h3></header>
         <ul>
-          <li><span><code class="inl">node_modules</code>, framework caches, package-manager caches, Node versions</span><code>nodekill apply --plan -</code><span class="lv family">↗ delegated</span></li>
+          <li><span><code class="inl">node_modules</code>, framework caches, package-manager caches, Node versions</span><code>Project folders and package-manager commands</code><span class="lv review">per item</span></li>
         </ul>
       </article>
       <article class="cat" style="--c:#4CC3F2">
-        <header><i></i><h3>Flutter &amp; Dart</h3><a class="via" href="https://github.com/Matthew-Eucaristo/flutterkill">via flutterkill</a></header>
+        <header><i></i><h3>Flutter &amp; Dart</h3></header>
         <ul>
-          <li><span>Build outputs, pub, Gradle, FVM and Android Studio caches</span><code>flutterkill apply --plan -</code><span class="lv family">↗ delegated</span></li>
+          <li><span>Build outputs, pub, Gradle, FVM and Android Studio caches</span><code>Build folders and SDK caches</code><span class="lv review">per item</span></li>
         </ul>
       </article>
       <article class="cat" style="--c:#D9483B">
-        <header><i></i><h3>Rust &amp; Cargo</h3><a class="via" href="https://github.com/Matthew-Eucaristo/rustkill">via rustkill</a></header>
+        <header><i></i><h3>Rust &amp; Cargo</h3></header>
         <ul>
-          <li><span>Cargo <code class="inl">target</code> folders, registry and git caches, sccache, <code class="inl">cargo install</code> binaries, rustup toolchains</span><code>rustkill apply --plan -</code><span class="lv family">↗ delegated</span></li>
+          <li><span>Cargo <code class="inl">target</code> folders, registry and git caches, sccache, <code class="inl">cargo install</code> binaries, rustup toolchains</span><code>Cargo folders and rustup commands</code><span class="lv review">per item</span></li>
         </ul>
       </article>
       <article class="cat" style="--c:#C9A27A">
-        <header><i></i><h3>Git worktrees</h3><a class="via" href="https://github.com/Matthew-Eucaristo/fell">via fell</a></header>
+        <header><i></i><h3>Git worktrees</h3></header>
         <ul>
-          <li><span>Forgotten git and AI-agent worktrees</span><code>fell apply --plan -</code><span class="lv family">↗ delegated</span></li>
+          <li><span>Forgotten git and AI-agent worktrees</span><code>Verify rescue bundle, then move to Trash</code><span class="lv review">▲ review</span></li>
         </ul>
       </article>
       <article class="cat" style="--c:#F27A8A">
@@ -252,7 +252,7 @@
         </ul>
       </article>
     </div>
-    <p class="note">Every byte is offered once. When two sources report the same folder, or one inside another, the built-in module wins, then the outer item. So fell's worktree hides nodekill's <code>node_modules</code> inside it, and a Tauri app's <code>src-tauri/target</code> is rustkill's, not nodekill's.</p>
+    <p class="note">Overlapping results are grouped so a worktree and its nested <code>node_modules</code> do not count twice.</p>
   </div>
 </section>
 
@@ -294,10 +294,10 @@
     <h2>Built to be trusted with your disk.</h2>
     <p class="intro">Cleaners earn their reputation by what they refuse to do. decruft fails closed, everywhere.</p>
     <div class="safety">
-      <article><h3><span class="sg">⌘</span>The official way only</h3><p>Caches go through their own tool's command, folders without one are removed by decruft, family items go back to their own tool. <code>sudo</code> commands and apps that manage their own data are shown, never run.</p></article>
+      <article><h3><span class="sg">⌘</span>The official way only</h3><p>Caches go through their own tool's command, folders without one are removed by decruft, and worktrees get a verified rescue bundle. <code>sudo</code> commands and apps that manage their own data are shown, never run.</p></article>
       <article><h3><span class="sg">⎔</span>Pinned to what you saw</h3><p>Every item carries a fingerprint of its state: path, folder identity, level, command. Right before acting, decruft re-reads it, refuses on any change, and acts on the fresh copy only.</p></article>
       <article><h3><span class="sg live">◉</span>Live means hands off</h3><p>DerivedData while Xcode runs, a booted simulator or its runtime, the SDK while Android Studio runs, uv's cache while a uv process holds it: shown as live, never selectable.</p></article>
-      <article><h3><span class="sg">⌫</span>Delete what rebuilds, keep what is costly</h3><p>Safe items, which their tools make again (caches, build output, <code>node_modules</code>, DerivedData), are deleted. Review items go to the Trash, where Put Back restores them; <code>--permanent</code> deletes those too. A retired worktree always goes to the Trash with a rescue bundle of its unpushed work.</p></article>
+      <article><h3><span class="sg">⌫</span>Delete what rebuilds, keep what is costly</h3><p>Safe items, which their tools make again (caches, build output, <code>node_modules</code>, DerivedData), are deleted. Review folders go to the Trash, where Put Back restores them; <code>--permanent</code> deletes those too. A retired worktree always goes to the Trash with a rescue bundle of its unpushed work.</p></article>
       <article><h3><span class="sg">⊘</span>Fail closed</h3><p>An unknown safety level, unreadable tool output or another contract version: the item is protected or the source is skipped, with a warning. Never a guess.</p></article>
       <article><h3><span class="sg">⛬</span>Guarded folder removals</h3><p>Absolute paths, inside your home folder, at least three levels deep, never through a symlink. Commands run by absolute path with fixed arguments, stdin closed, never through a shell.</p></article>
       <article><h3><span class="sg">◌</span>Read-only modes</h3><p><code>--list</code>, <code>--json</code> and <code>--dry-run</code> never change anything. <code>--yes</code> takes safe items only, never review ones.</p></article>
@@ -308,13 +308,13 @@
       <div class="window">
         <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">the receipt</span></div>
 <pre class="term static" aria-label="Example receipt"><span class="m b">decruft · done in 2s</span>
-  <span class="g">✓ Deleted</span>               608.2 MB    3 item(s)  <span class="f">folders, not kept in the Trash</span>
+  <span class="g">✓ Deleted</span>                 1.7 GB   10 item(s)  <span class="f">folders, not kept in the Trash</span>
   <span class="g">✓ Freed now</span>                1.8 GB    7 item(s)  <span class="f">xcrun simctl delete unavailable · go clean -cache · …</span>
-  <span class="g">✓ Delegated</span>                1.1 GB    7 item(s)  <span class="f">flutterkill ×2 · nodekill ×2 · rustkill ×3 (each tool's own rules)</span>
+
     <b>Free space  1.8 GB → 5.3 GB   +3.5 GB measured</b>
     <span class="f">↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.</span></pre>
       </div>
-      <p class="caption">Three numbers that mean three different things, never summed into one flattering total. Free space is measured, not estimated.</p>
+      <p class="caption">The receipt measures the change in free space. Files moved to the Trash still occupy space until you empty it.</p>
     </div>
   </div>
 </section>
@@ -323,14 +323,14 @@
 <section id="family" class="sec">
   <div class="wrap">
     <p class="kicker">The family</p>
-    <h2>One umbrella. Specialists underneath.</h2>
-    <p class="intro">decruft is the front door to four focused cleaners. <code>brew install</code> brings them along; decruft runs them in parallel through a versioned JSON contract and hands items back by <code>{id, fingerprint}</code> only, so each tool re-checks with its own rules. Each one also works on its own.</p>
+    <h2>Four tools, now built in</h2>
+    <p class="intro">The original tools are archived. Their cleanup rules now run inside decruft with one workspace scan and one process snapshot.</p>
 
     <div class="family">
       <svg class="wires" viewBox="0 0 900 140" preserveAspectRatio="none" aria-hidden="true">
         <path d="M450 0 C450 70 112 50 112 140"/><path d="M450 0 C450 70 338 50 338 140"/><path d="M450 0 C450 70 562 50 562 140"/><path d="M450 0 C450 70 788 50 788 140"/>
       </svg>
-      <div class="hub"><span class="badge">decruft</span><code>capabilities --json · scan --json · apply --plan -</code></div>
+      <div class="hub"><span class="badge">decruft</span><code>decruft --list · decruft --json · decruft --dry-run</code></div>
       <div class="kids">
         <a class="kid" href="https://github.com/Matthew-Eucaristo/fell" style="--c:#C9A27A">
           <h3>fell</h3>
@@ -354,7 +354,7 @@
         </a>
       </div>
     </div>
-    <p class="note">The contract is public: <a href="https://github.com/Matthew-Eucaristo/fell/blob/main/docs/contract.md">fell's contract</a>. Unknown schema means the source is skipped with a warning. decruft never passes <code>--force</code> or <code>--unlock</code>.</p>
+    <p class="note">Each module checks the selected item again before cleanup. A changed fingerprint stops the action.</p>
   </div>
 </section>
 
@@ -374,12 +374,10 @@ decruft --dry-run
 decruft --list
 <span class="c"># machine-readable, read-only</span>
 decruft --json | jq '.items[0]'
-<span class="c"># headless: clean every safe item (never review items)</span>
+<span class="c"># headless: clean safe items with positive estimates (never review items)</span>
 decruft --yes
-<span class="c"># roots for fell, rustkill, nodekill, flutterkill (default ~/dev)</span>
-decruft ~/work ~/side
-<span class="c"># built-in modules only</span>
-decruft --no-family</code></pre>
+<span class="c"># project roots (default ~/dev)</span>
+decruft ~/work ~/side</code></pre>
   </div>
 </section>
 
@@ -387,7 +385,7 @@ decruft --no-family</code></pre>
 <section id="install" class="sec">
   <div class="wrap">
     <p class="kicker">Install</p>
-    <h2>One command. The whole family.</h2>
+    <h2>Install decruft</h2>
     <div class="tabs" role="tablist" aria-label="Install method">
       <button role="tab" aria-selected="true" aria-controls="p-brew" id="t-brew">Homebrew</button>
       <button role="tab" aria-selected="false" aria-controls="p-go" id="t-go" tabindex="-1">Go</button>
@@ -395,11 +393,11 @@ decruft --no-family</code></pre>
     </div>
     <div class="panel" role="tabpanel" id="p-brew" aria-labelledby="t-brew">
       <div class="cmd"><span class="prompt" aria-hidden="true">$</span><code>brew install matthew-eucaristo/tap/decruft</code><button class="copy" type="button" data-copy="brew install matthew-eucaristo/tap/decruft" aria-label="Copy Homebrew command"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0114.25 11h-7.5A1.75 1.75 0 015 9.25v-7.5zM1.75 5h1.5v1.5h-1.5a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-1.5h1.5v1.5A1.75 1.75 0 019.25 16h-7.5A1.75 1.75 0 010 14.25v-7.5C0 5.784.784 5 1.75 5z"/></svg><span class="copied">Copied</span></button></div>
-      <p>Recommended on macOS and Linux. Homebrew installs <code>fell</code>, <code>rustkill</code>, <code>nodekill</code> and <code>flutterkill</code> as dependencies, and decruft runs them for their areas.</p>
+      <p>Recommended on macOS and Linux. The formula builds one executable from source.</p>
     </div>
     <div class="panel" role="tabpanel" id="p-go" aria-labelledby="t-go" hidden>
       <div class="cmd"><span class="prompt" aria-hidden="true">$</span><code>go install github.com/Matthew-Eucaristo/decruft@latest</code><button class="copy" type="button" data-copy="go install github.com/Matthew-Eucaristo/decruft@latest" aria-label="Copy go install command"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0114.25 11h-7.5A1.75 1.75 0 015 9.25v-7.5zM1.75 5h1.5v1.5h-1.5a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-1.5h1.5v1.5A1.75 1.75 0 019.25 16h-7.5A1.75 1.75 0 010 14.25v-7.5C0 5.784.784 5 1.75 5z"/></svg><span class="copied">Copied</span></button></div>
-      <p>Needs Go 1.26+. Then install the family tools you want; decruft finds them on <code>PATH</code> and skips the ones that are missing.</p>
+      <p>Requires Go 1.26 or later. All cleanup modules are built in.</p>
     </div>
     <div class="panel" role="tabpanel" id="p-rel" aria-labelledby="t-rel" hidden>
       <p><a class="btn" href="https://github.com/Matthew-Eucaristo/decruft/releases/latest">Download from GitHub Releases →</a></p>
@@ -409,13 +407,13 @@ decruft --no-family</code></pre>
     <div class="platforms">
       <div><b>macOS</b><span>first-class: Xcode, simulators, purgeable, snapshots, Trash</span></div>
       <div><b>Linux</b><span>supported: pacman, apt, journald and Flatpak join the cross-platform modules</span></div>
-      <div><b>Windows</b><span>cross-platform modules: Go, packages, Docker, Android, family</span></div>
+      <div><b>Windows</b><span>cross-platform modules: Go, packages, Docker, Android, Git</span></div>
     </div>
 
     <details class="uninstall">
       <summary>Uninstalling is just as clean</summary>
-<pre><code>brew uninstall decruft &amp;&amp; brew autoremove -n   # lists what autoremove would take, including the family tools
-brew autoremove                               # then run it if nothing on the list is something you use
+<pre><code>HOMEBREW_NO_AUTOREMOVE=1 brew uninstall decruft
+
 brew untap matthew-eucaristo/tap            # if you no longer use the tap</code></pre>
       <p>decruft writes nothing to your disk, so there is nothing else to remove. With <code>go install</code>: <code>rm "$(go env GOPATH)/bin/decruft"</code>.</p>
     </details>
@@ -431,7 +429,7 @@ brew untap matthew-eucaristo/tap            # if you no longer use the tap</code
     <details><summary>Why not just <code>rm -rf ~/Library/Developer</code>?</summary><p>Because tools keep state about their own files. Go's module cache is read-only, so plain <code>rm</code> fails half-way; uv's cache goes inconsistent if you delete it by hand; simulator runtimes are registered with CoreSimulator. The official command is the one that leaves the tool in a correct state.</p></details>
     <details><summary>Why does it say “claimed, not freed”?</summary><p>Because decruft measures free space before and after with <code>statfs</code>. If a command frees far less than it promised (APFS clones, snapshots holding blocks), the receipt says so instead of repeating the promise. Where the estimate is only a ceiling (<code>uv cache prune</code> keeps entries still in use), the receipt counts what was measured.</p></details>
     <details><summary>Does it phone home?</summary><p>No. decruft makes no network requests and keeps no state. Commands it runs get a quiet environment (<code>HOMEBREW_NO_AUTO_UPDATE</code>, <code>NO_COLOR</code>, <code>PIP_NO_INPUT</code>, <code>HF_HUB_OFFLINE</code>…) so nothing updates itself either. This page loads nothing from third parties, too.</p></details>
-    <details><summary>Do I need fell, rustkill, nodekill and flutterkill?</summary><p>No. Homebrew installs them for you, but decruft skips any that are missing, and <code>--no-family</code> uses built-in modules only.</p></details>
+    <details><summary>Do I need separate cleanup tools?</summary><p>No. The modules are built in. Some actions use the installed package manager or SDK to clean its own data.</p></details>
     <details><summary>How is this different from other Mac cleaners?</summary><p>It is a developer tool, not a system tuner: it knows what Xcode, Go, Homebrew and Docker are, uses their commands, explains every item, and proves the result with a measured receipt. Open source, MIT, a single binary you can audit.</p></details>
     <details><summary>I found a bug that touches the wrong thing.</summary><p>That is a security issue. Please report it privately through <a href="https://github.com/Matthew-Eucaristo/decruft/security/advisories/new">GitHub Security Advisories</a>, not a public issue.</p></details>
   </div>

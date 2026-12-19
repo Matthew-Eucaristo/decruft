@@ -79,7 +79,6 @@
   const MB = 1e6, GB = 1e9;
   const DISK = 6.2 * GB;
   const FREE0 = 1.8 * GB;
-  const T = (tool, via = "delete") => ({ kind: "family", tool, via, how: "→ " + tool });
   const C = (cmd) => ({ kind: "cmd", how: "via " + cmd, cmd });
   const FOLDER = { kind: "folder", how: "→ delete" };
   const toTrash = (i) => i.via === "trash" || (i.kind !== "cmd" && i.via !== "command" && i.level !== "safe");
@@ -107,33 +106,33 @@
       { name: "Go build cache", size: 629.1 * MB, level: "safe", ...C("go clean -cache"), path: "~/Library/Caches/go-build", what: "Compiled packages and test results.", back: "the next go build", why: "a cache Go recreates" },
       { name: "Go module cache", size: 367.1 * MB, level: "safe", ...C("go clean -modcache"), path: "~/go/pkg/mod", what: "Downloaded module sources (read-only; plain rm fails).", back: "the next go build downloads what it needs", why: "a cache Go recreates" },
     ] },
-    { name: "Rust & Cargo", color: "#D9483B", note: "via rustkill", items: [
-      { name: "shop-api · target", size: 272.6 * MB, level: "safe", ...T("rustkill"), path: "~/dev/shop-api/target", what: "Cargo's build output: compiled dependencies, incremental caches and the binaries in debug/ and release/.", back: "cargo build (from scratch, so the first build is slow)", why: "rustkill's rules: cargo's own tag, git-ignored, idle" },
-      { name: "toolchain 1.80.0", size: 125.8 * MB, level: "review", ...T("rustkill", "command"), path: "~/.rustup/toolchains/1.80.0-aarch64-apple-darwin", what: "A Rust toolchain rustup installed: rustc, cargo and the standard library. rustkill runs rustup toolchain uninstall.", back: "rustup toolchain install 1.80.0", why: "no project under the scanned folders pins it, but check" },
-      { name: "desk-app · target", size: 125.8 * MB, level: "safe", ...T("rustkill"), path: "~/dev/desk-app/src-tauri/target", what: "A Tauri app's Rust build output. nodekill sees it too; it is shown once, as rustkill's.", back: "cargo build / tauri dev", why: "rustkill's rules: cargo's own tag, git-ignored, idle" },
-      { name: "crates.io sources", size: 62.9 * MB, level: "safe", ...T("rustkill"), path: "~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f", what: "Crates Cargo unpacked from its downloads so rustc can compile them.", back: "cargo unpacks them again from registry/cache, offline", why: "rustkill's rules: Cargo restores what a build needs" },
-      { name: "toolchain stable (1.91.0)", size: 42.0 * MB, level: "protected", kind: "none", how: "rustkill leaves this alone", path: "~/.rustup/toolchains/stable-aarch64-apple-darwin", what: "rustup's default toolchain.", back: "rustup toolchain install stable", why: "rustup's default toolchain is never offered" },
-      { name: "crates.io downloads", size: 36.7 * MB, level: "review", ...T("rustkill"), path: "~/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f", what: "The .crate archives Cargo downloaded.", back: "cargo downloads the crates again (builds need the network once)", why: "removing it means downloading again" },
+    { name: "Rust & Cargo", color: "#D9483B", note: "built in", items: [
+      { name: "shop-api · target", size: 272.6 * MB, level: "safe", ...FOLDER, path: "~/dev/shop-api/target", what: "Cargo's build output: compiled dependencies, incremental caches and the binaries in debug/ and release/.", back: "cargo build (from scratch, so the first build is slow)", why: "cargo's own tag, git-ignored, idle" },
+      { name: "toolchain 1.80.0", size: 125.8 * MB, level: "review", ...C("rustup toolchain uninstall 1.80.0-aarch64-apple-darwin"), path: "~/.rustup/toolchains/1.80.0-aarch64-apple-darwin", what: "A Rust toolchain rustup installed: rustc, cargo and the standard library. decruft runs rustup toolchain uninstall.", back: "rustup toolchain install 1.80.0", why: "no project under the scanned folders pins it, but check" },
+      { name: "desk-app · target", size: 125.8 * MB, level: "safe", ...FOLDER, path: "~/dev/desk-app/src-tauri/target", what: "A Tauri app's Rust build output. Counted once under Rust.", back: "cargo build / tauri dev", why: "cargo's own tag, git-ignored, idle" },
+      { name: "crates.io sources", size: 62.9 * MB, level: "safe", ...FOLDER, path: "~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f", what: "Crates Cargo unpacked from its downloads so rustc can compile them.", back: "cargo unpacks them again from registry/cache, offline", why: "Cargo restores what a build needs" },
+      { name: "toolchain stable (1.91.0)", size: 42.0 * MB, level: "protected", kind: "none", how: "decruft leaves this alone", path: "~/.rustup/toolchains/stable-aarch64-apple-darwin", what: "rustup's default toolchain.", back: "rustup toolchain install stable", why: "rustup's default toolchain is never offered" },
+      { name: "crates.io downloads", size: 36.7 * MB, level: "review", ...FOLDER, how: "→ Trash", path: "~/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f", what: "The .crate archives Cargo downloaded.", back: "cargo downloads the crates again (builds need the network once)", why: "removing it means downloading again" },
     ] },
     { name: "Homebrew", color: "#F59E42", note: "↺ regrows", items: [
-      { name: "Old versions, downloads and logs", size: 280.0 * MB, level: "safe", ...C("brew cleanup --prune=all"), path: "~/Library/Caches/Homebrew", what: "Outdated kegs, cached downloads and logs.", back: "re-downloaded only if you reinstall", why: "brew's own cleanup" },
+      { name: "Old versions, downloads and logs", size: 280.0 * MB, level: "safe", ...C("HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all"), path: "~/Library/Caches/Homebrew", what: "Outdated kegs, cached downloads and logs.", back: "re-downloaded only if you reinstall", why: "brew's own cleanup" },
       { name: "Unused dependencies", size: 188.7 * MB, level: "review", ...C("brew autoremove"), path: "/opt/homebrew/Cellar", what: "Formulae installed as dependencies that nothing needs now.", back: "brew install them again", why: "uninstalls formulae; offered only when none provides a command on your PATH" },
     ] },
-    { name: "Node.js", color: "#E8C93A", note: "via nodekill", items: [
-      { name: "shop-web · node_modules", size: 272.6 * MB, level: "safe", ...T("nodekill"), path: "~/dev/shop-web/node_modules", what: "Installed dependencies of one project.", back: "npm install", why: "nodekill's rules: not touched recently" },
-      { name: "admin-panel · .next cache", size: 125.9 * MB, level: "safe", ...T("nodekill"), path: "~/dev/admin-panel/.next", what: "Next.js build output and cache.", back: "the next build", why: "nodekill's rules: a framework cache" },
+    { name: "Node.js", color: "#E8C93A", note: "built in", items: [
+      { name: "shop-web · node_modules", size: 272.6 * MB, level: "safe", ...FOLDER, path: "~/dev/shop-web/node_modules", what: "Installed dependencies of one project.", back: "npm install", why: "not touched recently" },
+      { name: "admin-panel · .next cache", size: 125.9 * MB, level: "safe", ...FOLDER, path: "~/dev/admin-panel/.next", what: "Next.js build output and cache.", back: "the next build", why: "a framework cache" },
     ] },
     { name: "Package caches", color: "#B48CF2", note: "", items: [
       { name: "CocoaPods cache", size: 141.2 * MB, level: "safe", ...C("pod cache clean --all"), path: "~/Library/Caches/CocoaPods", what: "Downloaded pod sources.", back: "the next pod install", why: "a cache CocoaPods recreates" },
       { name: "uv cache", size: 88.9 * MB, level: "safe", ...C("uv cache prune"), path: "~/.cache/uv", what: "Unused wheels and sources.", back: "the next uv sync", why: "prune keeps what is in use" },
       { name: "pip cache", size: 42.5 * MB, level: "safe", ...C("pip3 cache purge"), path: "~/Library/Caches/pip", what: "Downloaded wheels.", back: "the next pip install", why: "a cache pip recreates" },
     ] },
-    { name: "Flutter & Dart", color: "#4CC3F2", note: "via flutterkill", items: [
-      { name: "weather_app · build", size: 171.4 * MB, level: "safe", ...T("flutterkill"), path: "~/dev/weather_app/build", what: "Flutter build outputs.", back: "flutter build", why: "flutterkill's rules" },
-      { name: "shop_mobile · .dart_tool", size: 98.1 * MB, level: "safe", ...T("flutterkill"), path: "~/dev/shop_mobile/.dart_tool", what: "Dart tool state and build cache.", back: "flutter pub get", why: "flutterkill's rules" },
+    { name: "Flutter & Dart", color: "#4CC3F2", note: "built in", items: [
+      { name: "weather_app · build", size: 171.4 * MB, level: "safe", ...FOLDER, path: "~/dev/weather_app/build", what: "Flutter build outputs.", back: "flutter build", why: "regenerated by Flutter" },
+      { name: "shop_mobile · .dart_tool", size: 98.1 * MB, level: "safe", ...FOLDER, path: "~/dev/shop_mobile/.dart_tool", what: "Dart tool state and build cache.", back: "flutter pub get", why: "regenerated by Flutter" },
     ] },
-    { name: "Git worktrees", color: "#C9A27A", note: "via fell", items: [
-      { name: "shop-web · agent/checkout-flow", size: 157.3 * MB, level: "review", ...T("fell", "trash"), path: "~/dev/.worktrees/shop-web/checkout-flow", what: "An AI-agent worktree, merged two weeks ago.", back: "git worktree add, from the branch", why: "fell's rules: clean, merged, but yours to confirm" },
+    { name: "Git worktrees", color: "#C9A27A", note: "built in", items: [
+      { name: "shop-web · agent/checkout-flow", size: 157.3 * MB, level: "review", ...FOLDER, how: "→ Trash (+ rescue bundle)", path: "~/dev/.worktrees/shop-web/checkout-flow", what: "An AI-agent worktree, merged two weeks ago.", back: "git worktree add, from the branch", why: "clean, merged, but yours to confirm" },
     ] },
   ];
   CATS.forEach((c) => c.items.forEach((it) => { it.cat = c; it.size0 = it.size; }));
@@ -233,8 +232,9 @@
 
   const status = (hints) => {
     const sel = selected();
-    const fr = sum(sel, (i) => i.size);
-    let s = `${sp("b", sel.length + " selected · frees " + fmt(fr))}  ${sp("f", "·  " + fmt(found()) + " found, " + fmt(removable()) + " removable here")}`;
+    const later = sum(sel.filter(toTrash), (i) => i.size);
+    const fr = sum(sel, (i) => i.size) - later;
+    let s = `${sp("b", sel.length + " selected · ~" + fmt(fr) + " now" + (later ? " · ~" + fmt(later) + " after emptying Trash" : ""))}  ${sp("f", "·  " + fmt(found()) + " found, " + fmt(removable()) + " removable here")}`;
     if (st.cleaned) s += `  ${sp("f", "·")}  ${sp("g", "free space +" + fmt(st.free - FREE0))} ${sp("f", "measured")}`;
     return `<span class="ln">${s}</span><span class="ln f">${esc(trunc(hints, cols))}</span>`;
   };
@@ -281,7 +281,7 @@
     out += lines(1);
     const wins = ALL.filter((i) => i.level === "safe" && !i.done).sort((a, b) => b.size - a.size).slice(0, rows >= 30 ? 5 : 3);
     if (wins.length) {
-      out += `<span class="ln">${sp("m b", "Biggest safe wins")}  ${sp("f", "·  s selects every safe item")}</span>`;
+      out += `<span class="ln">${sp("m b", "Biggest safe wins")}  ${sp("f", "·  s selects safe items with positive estimates")}</span>`;
       wins.forEach((w) => {
         const nW = Math.min(36, cols - 34);
         out += `<span class="ln">  ${w.sel ? sp("m", "●") : sp("f", "○")} ${sw(w.cat.color)} ${sp("b", padL(fmt(w.size), 9))}  ${esc(pad(w.name, nW))}  ${sp("f", trunc(w.how, Math.max(0, cols - nW - 20)))}</span>`;
@@ -291,7 +291,7 @@
     out += `<span class="ln">${sp("m b", "What macOS does not show you")}</span>`;
     out += `<span class="ln f">${esc(trunc("Inside “System Data”: simulator runtimes 1.2 GB.", cols))}</span>`;
     out += lines(1);
-    const src = [["✓", "xcode"], ["✓", "homebrew"], ["✓", "go"], ["✓", "packages"], ["·", "docker"], ["·", "android"], ["✓", "fell 0.1.2"], ["✓", "rustkill 0.1.0"], ["✓", "nodekill 0.1.0"], ["✓", "flutterkill 0.3.0"]];
+    const src = [["✓", "xcode"], ["✓", "homebrew"], ["✓", "go"], ["✓", "packages"], ["·", "docker"], ["·", "android"], ["✓", "worktrees"], ["✓", "rust"], ["✓", "node"], ["✓", "flutter"]];
     let srcLine = sp("f", "Sources ");
     let len = 8;
     for (const [m, n] of src) {
@@ -329,7 +329,7 @@
       out += `<span class="row ln${on ? " on" : ""}" data-item="${i}">${ln}</span>`;
     });
     const it = items[st.icur];
-    const action = it.kind === "folder" ? (toTrash(it) ? "moves the folder to the Trash" : "deletes the folder") : it.kind === "cmd" ? "runs " + it.cmd : it.kind === "family" ? "hands it back to " + it.tool : "none: " + it.how;
+    const action = it.kind === "folder" ? (toTrash(it) ? "moves the folder to the Trash" : "deletes the folder") : it.kind === "cmd" ? "runs " + it.cmd : "none: " + it.how;
     const pane = `<span class="ln">${sp("f", "─".repeat(cols))}</span>` +
       `<span class="ln">${sp("b", trunc(it.name, cols))}  ${sp("f", trunc(it.path + "  " + fmt(it.size0) + " on disk", Math.max(0, cols - it.name.length - 2)))}</span>` +
       `<span class="ln">${esc(trunc(it.what, cols))}</span>` +
@@ -399,8 +399,8 @@
 
   const plan = () => {
     const sel = selected();
-    const groups = { folder: sel.filter((i) => i.kind === "folder" && !toTrash(i)), trash: sel.filter((i) => i.kind === "folder" && toTrash(i)), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };
-    let out = `<span class="ln">${sp("m b", "Clean " + sel.length + " item(s)")}  ${sp("f", "·")}  ${sp("b", "frees " + fmt(sum(sel, (i) => i.size)))}</span>` + lines(1);
+    const groups = { folder: sel.filter((i) => i.kind === "folder" && !toTrash(i)), trash: sel.filter((i) => i.kind === "folder" && toTrash(i)), cmd: sel.filter((i) => i.kind === "cmd") };
+    let out = `<span class="ln">${sp("m b", "Clean " + sel.length + " item(s)")}  ${sp("f", "·")}  ${sp("b", "~" + fmt(sum(sel.filter((i) => !toTrash(i)), (i) => i.size)) + " now")}</span>` + lines(1);
     const block = (title, cls, arr, how) => {
       if (!arr.length) return;
       out += `<span class="ln">${sp(cls + " b", title)}  ${sp("f", fmt(sum(arr, (i) => i.size)) + " · " + arr.length + " item(s) · " + how)}</span>`;
@@ -410,7 +410,6 @@
     block("Delete", "y", groups.folder, "their tools rebuild them");
     block("Move to the Trash", "g", groups.trash, "costly to get back; Put Back restores");
     block("Run official commands", "y", groups.cmd, "they delete by their own design");
-    block("Hand back to family tools", "c", groups.family, "each re-checks; safe deleted, review to the Trash");
     out += lines(1) + `<span class="ln f">${esc(trunc("Every item is re-read and fingerprint-checked right before it is touched.", cols))}</span>`;
     return { body: out, foot: `<span class="ln">${sp("b", "y")} ${sp("f", "run")}   ${sp("b", "esc")} ${sp("f", "cancel")}</span>` };
   };
@@ -436,13 +435,10 @@
     out += lines(1);
     const line = (label, arr, desc) => arr.length ? `<span class="ln">${sp("g", "✓ " + pad(label, 18))}${padL(fmt(sum(arr, (i) => i.size0)), 10)}  ${padL(String(arr.length), 4)} item(s)  ${sp("g", trunc(desc, Math.max(0, cols - 48)))}</span>` : "";
     const cmds = [...new Set(r.cmd.map((i) => i.cmd.split(" ").slice(0, i.cmd.startsWith("xcrun simctl delete 9") ? 3 : 4).join(" ").replace(/ [0-9A-F]{8}-.*$/, "")))];
-    const fam = Object.entries(r.family.reduce((m, i) => (m[i.tool] = (m[i.tool] || 0) + 1, m), {})).map(([t, n]) => t + " ×" + n).join(" · ");
     out += line("Deleted", r.folder.filter((i) => !toTrash(i)), "folders, not kept in the Trash");
     out += line("Moved to Trash", r.folder.filter(toTrash), "costly to get back; Put Back restores");
     out += line("Freed now", r.cmd, cmds.slice(0, 3).join(" · ") + (cmds.length > 3 ? " · " + (cmds.length - 3) + " more" : ""));
-    const famTrash = sum(r.family.filter(toTrash), (i) => i.size0);
-    out += line("Delegated", r.family, fam + " (each tool's own rules)" + (famTrash ? "; " + fmt(famTrash) + " of it went to the Trash" : ""));
-    const trashMore = sum(r.folder.filter(toTrash), (i) => i.size0) + famTrash;
+    const trashMore = sum(r.folder.filter(toTrash), (i) => i.size0);
     out += `<span class="ln">  ${sp("b", trunc("Free space  " + fmt(FREE0) + " → " + fmt(st.free) + "   +" + fmt(st.free - FREE0) + " measured" + (trashMore ? " · about " + fmt(trashMore) + " more when you empty the Trash" : ""), cols - 2))}</span>`;
     out += `<span class="ln f">  ${esc(trunc("↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.", cols - 2))}</span>`;
     return { body: out, foot: `<span class="ln f">any key returns to the overview  ·  R reset the demo</span>` };
@@ -509,7 +505,6 @@
     const groups = [
       ...sel.filter((i) => i.kind === "folder").map((i) => ({ label: (toTrash(i) ? "Trash · " : "Delete · ") + i.name, how: toTrash(i) ? "→ Trash" : "→ delete", items: [i] })),
       ...[...new Set(sel.filter((i) => i.kind === "cmd").map((i) => i.cmd))].map((cmd) => ({ label: cmd, how: "", items: sel.filter((i) => i.cmd === cmd) })),
-      ...[...new Set(sel.filter((i) => i.kind === "family").map((i) => i.tool))].map((t) => ({ label: t + " apply --plan -", how: "{id, fingerprint} × " + sel.filter((i) => i.tool === t).length, items: sel.filter((i) => i.tool === t) })),
     ];
     const t0 = performance.now();
     let k = 0;
@@ -525,7 +520,7 @@
       const freedNow = sum(sel.filter((i) => !toTrash(i)), (i) => i.size0);
       st.free += freedNow;
       st.cleaned = true;
-      st.receipt = { secs: Math.max(1, Math.round((performance.now() - t0) / 1000)), folder: sel.filter((i) => i.kind === "folder"), cmd: sel.filter((i) => i.kind === "cmd"), family: sel.filter((i) => i.kind === "family") };
+      st.receipt = { secs: Math.max(1, Math.round((performance.now() - t0) / 1000)), folder: sel.filter((i) => i.kind === "folder"), cmd: sel.filter((i) => i.kind === "cmd") };
       st.view = "receipt";
       render();
       spring("after", st.free / DISK);
