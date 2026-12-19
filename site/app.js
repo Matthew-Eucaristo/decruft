@@ -115,7 +115,7 @@
       { name: "crates.io downloads", size: 36.7 * MB, level: "review", ...FOLDER, how: "→ Trash", path: "~/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f", what: "The .crate archives Cargo downloaded.", back: "cargo downloads the crates again (builds need the network once)", why: "removing it means downloading again" },
     ] },
     { name: "Homebrew", color: "#F59E42", note: "↺ regrows", items: [
-      { name: "Old versions, downloads and logs", size: 280.0 * MB, level: "safe", ...C("HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all"), path: "~/Library/Caches/Homebrew", what: "Outdated kegs, cached downloads and logs.", back: "re-downloaded only if you reinstall", why: "brew's own cleanup" },
+      { name: "Old versions, downloads and logs", size: 280.0 * MB, level: "review", ...C("HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all"), path: "~/Library/Caches/Homebrew", what: "Outdated kegs, cached downloads and logs.", back: "re-downloaded only if you reinstall", why: "also deletes historical logs" },
       { name: "Unused dependencies", size: 188.7 * MB, level: "review", ...C("brew autoremove"), path: "/opt/homebrew/Cellar", what: "Formulae installed as dependencies that nothing needs now.", back: "brew install them again", why: "uninstalls formulae; offered only when none provides a command on your PATH" },
     ] },
     { name: "Node.js", color: "#E8C93A", note: "built in", items: [

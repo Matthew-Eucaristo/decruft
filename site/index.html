@@ -62,7 +62,7 @@
 <!-- Hero -->
 <section class="hero">
   <div class="wrap">
-    <p class="eyebrow"><span class="dot"></span> Open source · MIT · <!--version-->v0.7.0<!--/version--></p>
+    <p class="eyebrow"><span class="dot"></span> Open source · MIT · <!--version-->v0.8.0<!--/version--></p>
     <h1>Your disk, explained.<br><span class="grad">Reclaimed the official way.</span></h1>
     <p class="lede">decruft is the Storage screen developers never got. One scan shows everything your machine has piled up: Xcode simulators, Go and Homebrew caches, Docker, the Android SDK, <code>node_modules</code>, Cargo targets, Flutter builds and forgotten agent worktrees. Then it removes only what you pick, through each tool's own command, and measures what it actually freed.</p>
 
@@ -186,7 +186,7 @@
       <article class="cat" style="--c:#F59E42">
         <header><i></i><h3>Homebrew</h3></header>
         <ul>
-          <li><span>Old versions, downloads, logs</span><code>HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all</code><span class="lv safe">● safe</span></li>
+          <li><span>Old versions, downloads, logs</span><code>HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all</code><span class="lv review">▲ review</span></li>
           <li><span>Unused dependencies</span><code>brew autoremove</code><span class="lv review">▲ review</span></li>
         </ul>
       </article>
@@ -308,10 +308,10 @@
       <div class="window">
         <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">the receipt</span></div>
 <pre class="term static" aria-label="Example receipt"><span class="m b">decruft · done in 2s</span>
-  <span class="g">✓ Deleted</span>                 1.7 GB   10 item(s)  <span class="f">folders, not kept in the Trash</span>
-  <span class="g">✓ Freed now</span>                1.8 GB    7 item(s)  <span class="f">xcrun simctl delete unavailable · go clean -cache · …</span>
+  <span class="g">✓ Deleted</span>                 1.8 GB   10 item(s)  <span class="f">folders, not kept in the Trash</span>
+  <span class="g">✓ Freed now</span>                1.5 GB    6 item(s)  <span class="f">xcrun simctl delete unavailable · go clean -cache · …</span>
 
-    <b>Free space  1.8 GB → 5.3 GB   +3.5 GB measured</b>
+    <b>Free space  1.8 GB → 5.1 GB   +3.3 GB measured</b>
     <span class="f">↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.</span></pre>
       </div>
       <p class="caption">The receipt measures the change in free space. Files moved to the Trash still occupy space until you empty it.</p>
@@ -374,6 +374,8 @@ decruft --dry-run
 decruft --list
 <span class="c"># machine-readable, read-only</span>
 decruft --json | jq '.items[0]'
+<span class="c"># preview a specific safe fingerprint from --json</span>
+decruft --dry-run --only "$fingerprint"
 <span class="c"># headless: clean safe items with positive estimates (never review items)</span>
 decruft --yes
 <span class="c"># project roots (default ~/dev)</span>
