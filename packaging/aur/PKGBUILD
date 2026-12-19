@@ -1,6 +1,6 @@
 # Maintainer: Matthew Eucaristo
 pkgname=decruft
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=1
 pkgdesc="See and reclaim what a developer's machine accumulates, the official way"
 arch=('x86_64' 'aarch64')
@@ -10,7 +10,7 @@ depends=('glibc')
 makedepends=('go')
 optdepends=('pacman-contrib: size the package cache paccache would prune')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('d7adc235203abb3b9148e7457add52472674625d006a70201f8294d359f5394a')
+sha256sums=('4d9199c639d072f3841b3744c5bf13e824687a68fc6811a91a4961e947138d80')
 
 prepare() {
   cd "$pkgname-$pkgver"
