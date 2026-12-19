@@ -108,3 +108,33 @@ func TestUsageErrors(t *testing.T) {
 		t.Fatal("a missing root is an error")
 	}
 }
+
+func TestOnlyRequiresEveryFingerprintBeforeActing(t *testing.T) {
+	d, ran := testDeps(t)
+	orig := d.modset[0].Scan
+	d.modset[0].Scan = func(ctx context.Context, e *module.Env) module.Result {
+		r := orig(ctx, e)
+		other := r.Items[0]
+		other.ID = "other"
+		other.Action.Argv = []string{"/bin/other", "clean"}
+		r.Items = append(r.Items, other)
+		return r
+	}
+	items := d.modset[0].Scan(context.Background(), d.env).Items
+	for i := range items {
+		items[i].Seal()
+	}
+	fp := items[0].Fingerprint
+	var out bytes.Buffer
+	for _, args := range [][]string{{"--only", ""}, {"--only", fp, "--yes"}, {"--only", fp, "--only", "missing"}, {"--only", fp, "--only", items[1].Fingerprint}, {"--only", fp, "--only", fp}} {
+		if err := runWith(args, &out, &out, d); err == nil || len(*ran) != 0 {
+			t.Fatalf("%v: %v, ran %v", args, err, *ran)
+		}
+	}
+	if err := runWith([]string{"--only", fp, "--dry-run"}, &out, &out, d); err != nil || len(*ran) != 0 {
+		t.Fatal(err, *ran)
+	}
+	if err := runWith([]string{"--only", fp}, &out, &out, d); err != nil || len(*ran) != 1 || (*ran)[0] != "/bin/tool clean" {
+		t.Fatal(err, *ran)
+	}
+}

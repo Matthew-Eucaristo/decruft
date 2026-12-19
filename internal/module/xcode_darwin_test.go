@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
+	"github.com/Matthew-Eucaristo/decruft/internal/workspace"
 )
 
 const devices = `{"devices":{
@@ -105,5 +106,27 @@ func TestProjectGoneOnlyWhenCertain(t *testing.T) {
 		if projectGone(ws, home) {
 			t.Fatalf("%s reported gone", ws)
 		}
+	}
+}
+
+func TestDerivedDataProtectsPackageCheckouts(t *testing.T) {
+	env := fakeEnv(t, nil)
+	mkdir(t, env.Home, "Library", "Developer", "Xcode", "DerivedData", "Example-abcdefghijklmnopqrstuvwxyz", "SourcePackages", "checkouts")
+	items := scanXcode(context.Background(), env).Items
+	if len(items) != 1 || items[0].Selectable() || !items[0].Has("package_checkouts") {
+		t.Fatal(items)
+	}
+}
+
+func TestSwiftBuildProtectsCheckouts(t *testing.T) {
+	env := fakeEnv(t, nil)
+	root := mkdir(t, env.Home, "dev", "example")
+	mkdir(t, root, ".build", "checkouts")
+	mustWriteFile(t, filepath.Join(root, "Package.swift"), "import PackageDescription")
+	ctx := context.Background()
+	env.Workspace = workspace.Scan(ctx, env.Home, []string{root}, "")
+	items := scanXcode(ctx, env).Items
+	if len(items) != 1 || items[0].Selectable() || !items[0].Has("package_checkouts") {
+		t.Fatal(items)
 	}
 }

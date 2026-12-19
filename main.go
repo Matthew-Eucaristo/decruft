@@ -107,6 +107,14 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 		yes       = flags.Bool("yes", false, "non-interactive: clean safe items with positive estimates (review and live items are never included)")
 		showVer   = flags.Bool("version", false, "print version")
 	)
+	only := map[string]bool{}
+	flags.Func("only", "clean one safe fingerprint from --json (repeatable, use --dry-run to preview)", func(fp string) error {
+		if fp == "" || only[fp] {
+			return errors.New("expected a nonempty, unique fingerprint")
+		}
+		only[fp] = true
+		return nil
+	})
 	flags.Usage = func() {
 		fmt.Fprint(flags.Output(), usage)
 		flags.PrintDefaults()
@@ -120,6 +128,10 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 	if *showVer {
 		fmt.Fprintln(stdout, "decruft", buildVersion())
 		return nil
+	}
+	if len(only) > 0 && (*yes || *permanent || *jsonOut || *list) {
+		fmt.Fprintln(stderr, "decruft: --only cannot be combined with --yes, --permanent, --json or --list")
+		return errUsage
 	}
 	if *dryRun && *permanent {
 		fmt.Fprintln(stderr, "decruft: --dry-run and --permanent are mutually exclusive")
@@ -152,15 +164,15 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 	defer stop()
 
 	switch {
-	case *jsonOut || *list || (!d.tty && !*yes):
+	case *jsonOut || *list || (!d.tty && !*yes && len(only) == 0):
 		s := collect(ctx, scanner, d)
 		if *jsonOut {
 			return report.JSON(stdout, s)
 		}
 		report.List(stdout, s)
 		return nil
-	case *yes:
-		return cleanSafe(ctx, stdout, scanner, exec, d)
+	case *yes || len(only) > 0:
+		return cleanSafe(ctx, stdout, scanner, exec, d, only)
 	}
 
 	m := ui.New(ui.Options{Scanner: scanner, Exec: exec, Home: d.env.Home, Version: buildVersion(), Disk: d.disk})
@@ -177,7 +189,7 @@ func collect(ctx context.Context, sc *inventory.Scanner, d deps) report.Scan {
 		Home: d.env.Home, Version: buildVersion()}
 }
 
-func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.Executor, d deps) error {
+func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.Executor, d deps, only map[string]bool) error {
 	start := time.Now()
 	_, items, warns, _ := sc.Collect(ctx)
 	for _, warn := range warns {
@@ -185,8 +197,18 @@ func cleanSafe(ctx context.Context, w io.Writer, sc *inventory.Scanner, ex *act.
 	}
 	var pick []item.Item
 	for _, it := range items {
-		if it.Auto() {
-			pick = append(pick, it)
+		if !it.Auto() || len(only) > 0 && !only[it.Fingerprint] {
+			continue
+		}
+		pick = append(pick, it)
+		if len(only) > 0 {
+			only[it.Fingerprint] = false
+		}
+	}
+	for fp, missing := range only {
+		if missing {
+			fmt.Fprintf(w, "Refused: %q is missing, changed or no longer safe. Nothing changed.\n", fp)
+			return exitError{exitRefused}
 		}
 	}
 	if len(pick) == 0 {

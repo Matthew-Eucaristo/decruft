@@ -53,8 +53,23 @@ func scanPython(ctx context.Context, env *Env) Result {
 			break
 		}
 		if dir := firstLine(out); dir != "" {
-			if it, ok := build(env, spec{
-				source: "python", category: item.Python, kind: "pip-cache", name: "pip cache", path: dir,
+			pipEnv := *env
+			pipEnv.Measure = func(root string) Measured {
+				var total Measured
+				for _, name := range []string{"http", "http-v2", "wheels"} {
+					path := filepath.Join(root, name)
+					if !isDir(path) {
+						continue
+					}
+					m := env.Measure(path)
+					total.Bytes += m.Bytes
+					total.Frees += m.Frees
+					total.Unreadable = total.Unreadable || m.Unreadable
+				}
+				return total
+			}
+			if it, ok := build(&pipEnv, spec{
+				source: "python", category: item.Python, kind: "pip-cache", upTo: true, name: "pip cache", path: dir,
 				argv:    []string{pip, "cache", "purge"},
 				explain: "Wheels and HTTP responses pip keeps to avoid downloading again.",
 				regen:   "pip install (network)", regrows: true,

@@ -66,6 +66,7 @@ func scanXcode(ctx context.Context, env *Env) Result {
 				it.Note = joinNote(it.Note, "its project "+format.Tilde(ws, env.Home)+" no longer exists")
 			}
 		}
+		protectSwiftCheckouts(&it, filepath.Join(d, "SourcePackages"))
 		live(&it)
 		projects = append(projects, it)
 	}
@@ -203,6 +204,7 @@ func scanXcode(ctx context.Context, env *Env) Result {
 			if !ok {
 				continue
 			}
+			protectSwiftCheckouts(&it, buildDir)
 			if p.ActiveWithin(7*24*time.Hour, now) {
 				it.Add("recent_project", item.Review, "project changed in the last 7 days")
 			}
@@ -227,6 +229,12 @@ func scanXcode(ctx context.Context, env *Env) Result {
 	r.Items = append(r.Items, sims...)
 	r.Warnings = append(r.Warnings, warn...)
 	return r
+}
+
+func protectSwiftCheckouts(it *item.Item, root string) {
+	if _, err := os.Lstat(filepath.Join(root, "checkouts")); !os.IsNotExist(err) {
+		it.Add("package_checkouts", item.Protected, "Swift package checkouts may contain local edits. Inspect them before cleaning.")
+	}
 }
 
 // derivedShared are DerivedData's folders that every project shares.

@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -204,5 +205,29 @@ func mustWriteFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFlutterBuildChangesAfterExport(t *testing.T) {
+	env := fakeEnv(t, nil)
+	project := mkdir(t, env.Home, "dev", "app")
+	if out, err := exec.Command("git", "-C", project, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	build := mkdir(t, project, "build")
+	mustWriteFile(t, filepath.Join(project, "pubspec.yaml"), "name: app")
+	ctx := context.Background()
+	env.Workspace = workspace.Scan(ctx, env.Home, []string{project}, "")
+	items := scanFlutter(ctx, env).Items
+	if len(items) != 1 || !items[0].Auto() {
+		t.Fatal(items)
+	}
+	items[0].Seal()
+	env.CheckPath = build
+	mkdir(t, build, "ios", "archive", "Example.xcarchive")
+	fresh := scanFlutter(ctx, env).Items[0]
+	fresh.Seal()
+	if fresh.Auto() || !fresh.Has("release_output") || fresh.Fingerprint == items[0].Fingerprint {
+		t.Fatal(fresh)
 	}
 }

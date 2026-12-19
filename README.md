@@ -36,6 +36,8 @@ decruft --permanent      # also delete review folders instead of moving to Trash
 decruft ~/work ~/side    # explicit project roots (default: ~/dev or common dev folders)
 ```
 
+For a narrower cleanup, inspect `decruft --json` and copy the `fingerprint` of each safe item you want. Preview with `decruft --dry-run --only "$fingerprint"`. Remove `--dry-run` to apply and repeat `--only` for more items. Keep the same project roots. If any requested fingerprint is missing or ineligible at scan time, the whole selection is refused before cleanup starts. Each item is checked again before its own action. Fingerprints identify the target and its safety evidence, not a file-by-file snapshot.
+
 ## What it covers (macOS, Linux & Windows)
 
 - **Go**: `go clean -cache`, `go clean -modcache`, `golangci-lint cache clean`, `gopls`, `staticcheck`, `goimports`, and `govulncheck` caches — with live `go`/`compile`/`link`/`vet`/`gopls` detection so active builds are never raced mid-flight.
@@ -56,7 +58,7 @@ decruft ~/work ~/side    # explicit project roots (default: ~/dev or common dev 
 
 On macOS, decruft checks every measured folder for APFS blocks shared with clones or snapshots. The estimate can be conservative when several selected files share blocks. The selection summary separates immediate savings from space released after emptying the Trash.
 
-Homebrew cleanup runs with `HOMEBREW_NO_AUTOREMOVE=1`. Removing unused dependencies requires a separate review. The JSON field `action.env` lists command-specific environment settings when present.
+Homebrew cleanup requires review because it removes historical logs. It runs with `HOMEBREW_NO_AUTOREMOVE=1`. Removing unused dependencies requires a separate review. The JSON field `action.env` lists command-specific environment settings when present.
 
 - **Live means hands off.** Active compilers, package managers, daemons, IDEs, emulators, loaded Ollama models, and running project processes mark items `live` — both at scan time and re-verified right before acting.
 - **Used vs unused by evidence.** One workspace walk indexes every project's manifests, lockfiles, git status/tracking/recency, and pinned versions so shared caches and toolchains tell you *which* projects use them and which are orphaned.

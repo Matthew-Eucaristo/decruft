@@ -201,8 +201,8 @@ func TestDesktopAppCachesUpdaterLogsAndAppleCaches(t *testing.T) {
 	if byName["Apple Maps GeoServices cache"].Level != item.Safe || byName["Apple Maps GeoServices cache"].Category != item.System {
 		t.Fatalf("GeoServices should be safe/system: %+v", byName["Apple Maps GeoServices cache"])
 	}
-	if byName["Diagnostic reports logs"].Level != item.Safe {
-		t.Fatalf("DiagnosticReports should be safe: %+v", byName["Diagnostic reports logs"])
+	if it := byName["Diagnostic reports logs"]; it.Level != item.Review || it.Auto() {
+		t.Fatalf("DiagnosticReports require review: %+v", byName["Diagnostic reports logs"])
 	}
 	if byName["Claude app logs"].Level != item.Live {
 		t.Fatalf("Claude logs should be live while Claude runs: %+v", byName["Claude app logs"])

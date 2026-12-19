@@ -343,7 +343,6 @@ func scanMacOSLogs(env *Env) []item.Item {
 		{"DiagnosticReports", "Diagnostic reports logs", "Crash and hang diagnostic reports saved by macOS.", nil},
 		{"CrashReporter", "CrashReporter logs", "Historical app crash reporter logs.", nil},
 		{"CoreSimulator", "CoreSimulator logs", "Simulator runtime and device log files.", nil},
-		{"Homebrew", "Homebrew logs", "Build and formula logs saved by Homebrew.", nil},
 		{"Google", "Google app logs", "Update and background logs saved by Google apps.", nil},
 		{"Claude", "Claude app logs", "Desktop session diagnostic logs saved by the Claude app.", []string{"Claude"}},
 	}
@@ -356,8 +355,8 @@ func scanMacOSLogs(env *Env) []item.Item {
 		}
 		it, ok := build(env, spec{
 			source: "desktop", category: item.System, kind: "macos-logs",
-			name: e.name, path: dir, level: item.Safe,
-			explain: e.explain, regen: "recreated automatically as new logs are written", regrows: true,
+			name: e.name, path: dir, level: item.Review,
+			explain: e.explain, regen: "new logs cannot restore these historical records",
 		})
 		if !ok {
 			continue

@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
@@ -13,7 +14,7 @@ func Flutter() Module {
 	return Module{ID: "flutter", Name: "Flutter & Dart", Scan: scanFlutter}
 }
 
-func scanFlutter(_ context.Context, env *Env) Result {
+func scanFlutter(ctx context.Context, env *Env) Result {
 	var r Result
 	dartActive := env.AnyRunning("dart", "flutter")
 
@@ -44,6 +45,23 @@ func scanFlutter(_ context.Context, env *Env) Result {
 				})
 				if !ok {
 					continue
+				}
+				if env.Workspace.IsGitTracked(ctx, p.Path, dir) {
+					it.Add("git_tracked", item.Protected, "Git could not confirm this folder is untracked")
+				}
+				if art.kind == "flutter-build" {
+					for _, rel := range []string{"ios/ipa", "ios/archive", "ios/iphoneos", "ios/Release-iphoneos", "macos/archive", "macos/Build/Products", "app/outputs/bundle", "app/outputs/flutter-apk", "app/outputs/apk", "app/outputs/mapping", "web", "windows", "linux"} {
+						_, err := os.Lstat(filepath.Join(dir, rel))
+						if os.IsNotExist(err) {
+							continue
+						}
+						if err != nil {
+							it.Add("unverified_output", item.Protected, "could not inspect "+rel)
+							break
+						}
+						it.Add("release_output", item.Review, "may contain an exported app, archive or release symbols in "+rel)
+						break
+					}
 				}
 				if len(projProcs) > 0 {
 					it.Add("project_live", item.Live, "process active in project ("+procs.FormatList(projProcs, 2)+")")

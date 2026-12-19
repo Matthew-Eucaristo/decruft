@@ -52,6 +52,7 @@ func scanHomebrew(ctx context.Context, env *Env) Result {
 		explain: "Old formula versions, cached downloads and logs Homebrew no longer needs.",
 		regen:   "brew downloads a bottle again when you reinstall or upgrade", regrows: true,
 	})
+	it.Add("removes_logs", item.Review, "Homebrew deletes historical logs along with cached downloads and old versions.")
 	if env.CheckKind == "brew-cleanup" {
 		it.Bytes, it.Frees = 1, 1
 		r.Items = append(r.Items, it)

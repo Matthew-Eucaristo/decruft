@@ -125,7 +125,7 @@ func TestHomebrew(t *testing.T) {
 	if auto.Level != item.Review || auto.Bytes != 8192 || auto.Priority >= clean.Priority || !strings.Contains(auto.Explain, "python@3.12") {
 		t.Fatalf("autoremove %+v", auto)
 	}
-	if clean.Bytes != 373_300_000 || clean.Level != item.Safe || strings.Join(clean.Action.Argv, " ") != "/bin/brew cleanup --prune=all" {
+	if clean.Bytes != 373_300_000 || clean.Level != item.Review || clean.Auto() || !clean.Has("removes_logs") || strings.Join(clean.Action.Argv, " ") != "/bin/brew cleanup --prune=all" {
 		t.Fatalf("cleanup %+v", clean)
 	}
 }
@@ -701,6 +701,24 @@ func TestWorktreeRecheckRejectsNewChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if items := scanWorktrees(ctx, env).Items; len(items) != 1 || items[0].Selectable() {
+		t.Fatal(items)
+	}
+}
+
+func TestPipDoesNotClaimSelfcheck(t *testing.T) {
+	answers := map[string]string{}
+	env := fakeEnv(t, answers)
+	cache := mkdir(t, env.Home, "pip")
+	answers["pip3 cache dir"] = cache
+	mkdir(t, cache, "selfcheck")
+	ctx := context.Background()
+	if items := scanPython(ctx, env).Items; len(items) != 0 {
+		t.Fatalf("selfcheck offered: %+v", items)
+	}
+	mkdir(t, cache, "http-v2")
+	mkdir(t, cache, "wheels")
+	items := scanPython(ctx, env).Items
+	if len(items) != 1 || items[0].Frees != 8192 || !items[0].UpTo || items[0].Path != cache {
 		t.Fatal(items)
 	}
 }
