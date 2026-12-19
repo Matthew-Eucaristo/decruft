@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -47,17 +49,8 @@ const (
 // would delete instead of recycling (e.g. the item is larger than the bin),
 // it asks first.
 func moveToTrash(path string) error {
-	// Deep node_modules trees overflow MAX_PATH once moved under
-	// C:\$Recycle.Bin, and the shell then fails half-way. Refuse up front.
-	if n := longestPath(path); n+recycleOverhead >= maxPath {
-		return fmt.Errorf("%s holds paths too long for the Recycle Bin (%d characters); use --permanent", path, n)
-	}
-	root, err := windows.UTF16PtrFromString(filepath.VolumeName(path) + `\`)
-	if err != nil {
+	if err := checkRecyclePath(path); err != nil {
 		return err
-	}
-	if windows.GetDriveType(root) != driveFixed {
-		return errors.New("the Recycle Bin is only available on fixed drives; use --permanent")
 	}
 	from, err := windows.UTF16FromString(path)
 	if err != nil {
@@ -80,16 +73,42 @@ func moveToTrash(path string) error {
 	return nil
 }
 
-// longestPath is the length of the longest path at or below root.
-func longestPath(root string) int {
-	n := len(root)
-	_ = filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
-		if err == nil && len(p) > n {
-			n = len(p)
-		}
-		return nil
-	})
-	return n
+func checkRecyclePath(path string) error {
+	if !filepath.IsAbs(path) || len(filepath.VolumeName(path)) != 2 || filepath.Clean(path) != path || len(path) <= 3 || strings.ContainsAny(path[2:], "*?:") {
+		return errors.New("expected an absolute local path below the drive root")
+	}
+	if len(path)+recycleOverhead >= maxPath {
+		return errors.New("path too long for the Recycle Bin")
+	}
+	root, err := windows.UTF16PtrFromString(filepath.VolumeName(path) + `\`)
+	if err != nil {
+		return err
+	}
+	if windows.GetDriveType(root) != driveFixed {
+		return errors.New("the Recycle Bin is only available on fixed drives; use --permanent")
+	}
+	if err := filepath.WalkDir(path, checkRecycleEntry); err != nil {
+		return fmt.Errorf("cannot verify Recycle Bin move: %w", err)
+	}
+	return nil
+}
+
+func checkRecycleEntry(path string, entry fs.DirEntry, err error) error {
+	if err != nil {
+		return err
+	}
+	if len(path)+recycleOverhead >= maxPath {
+		return fmt.Errorf("%s is too long for the Recycle Bin", path)
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return err
+	}
+	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	if !ok || data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return fmt.Errorf("cannot safely recycle a reparse point or unknown entry: %s", path)
+	}
+	return nil
 }
 
 // Dir is not a single folder here, so the trash is not measured.

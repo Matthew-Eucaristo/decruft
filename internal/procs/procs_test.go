@@ -1,6 +1,7 @@
 package procs
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -43,5 +44,24 @@ func TestSnapshotDoesNotPanic(t *testing.T) {
 	tbl := Snapshot()
 	if tbl == nil {
 		t.Fatal("nil snapshot")
+	}
+}
+
+func TestSharedWorkingDirectoriesAndParent(t *testing.T) {
+	root := t.TempDir()
+	table := &Table{Procs: []Proc{
+		{PID: os.Getppid(), Command: "go", Args: "go run .", Cwd: root},
+		{PID: os.Getpid(), Command: "decruft", Cwd: root},
+		{PID: os.Getpid() + 10000, Command: "go", Args: "go run .", Cwd: root},
+		{PID: os.Getpid() + 10001, Command: "node", Cwd: root},
+		{PID: os.Getpid() + 10002, Command: "node", Cwd: root + "-other"},
+	}}
+	for range 2 {
+		if got := table.Inside(root); len(got) != 2 || got[0].Command != "go" || got[1].Command != "node" {
+			t.Fatalf("wrong processes: %+v", got)
+		}
+		if got := table.MatchingArgs([]string{"go"}, " run "); len(got) != 1 || got[0].PID != os.Getpid()+10000 {
+			t.Fatalf("go process: %+v", got)
+		}
 	}
 }

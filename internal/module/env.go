@@ -129,7 +129,7 @@ func System() *Env {
 		OS:       runtime.GOOS,
 		Getenv:   os.Getenv,
 		LookPath: exec.LookPath,
-		Output:   output,
+		Output:   systemOutput(),
 		Measure:  measure,
 	}
 }
@@ -152,6 +152,25 @@ const readTimeout = 30 * time.Second
 // its output open after it exits or times out. A command that exited 0 still
 // succeeded when they outlive it.
 const WaitDelay = 5 * time.Second
+
+func systemOutput() func(context.Context, []string, ...string) ([]byte, error) {
+	if runtime.GOOS != "darwin" {
+		return output
+	}
+	heavy := make(chan struct{}, 1)
+	return func(ctx context.Context, extra []string, argv ...string) ([]byte, error) {
+		switch filepath.Base(argv[0]) {
+		case "brew", "pip", "pip3", "npm", "yarn", "uv":
+			select {
+			case heavy <- struct{}{}:
+				defer func() { <-heavy }()
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return output(ctx, extra, argv...)
+	}
+}
 
 func output(ctx context.Context, extra []string, argv ...string) ([]byte, error) {
 	if _, ok := ctx.Deadline(); !ok {

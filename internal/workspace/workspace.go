@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/pathx"
@@ -281,9 +282,11 @@ func Scan(ctx context.Context, home string, roots []string, flutterDefaultNDK st
 		})
 	}
 
-	enrichGitRecency(ctx, idx.Projects)
+	var git sync.WaitGroup
+	git.Go(func() { enrichGitRecency(ctx, idx.Projects) })
 	idx.Worktrees = inspectWorktrees(ctx, worktreePaths, gitDirs)
 	idx.sortMaps()
+	git.Wait()
 	return idx
 }
 

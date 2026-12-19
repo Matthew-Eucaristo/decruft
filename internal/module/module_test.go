@@ -490,6 +490,7 @@ func TestHuggingFaceUsesHfCache(t *testing.T) {
 		"hf cache prune --dry-run --format json": hfPruneBlobs,
 		"hf cache ls --format json":              `[{"id": "model/Systran/faster-whisper-small", "repo_id": "Systran/faster-whisper-small", "repo_type": "model", "size": "486.2M", "last_accessed": "4 weeks ago", "refs": ["main"]}]`,
 	})
+	mkdir(t, env.Home, ".cache", "huggingface", "hub", "models--Systran--faster-whisper-small")
 	r := scanHuggingFace(context.Background(), env)
 	if len(r.Items) != 2 || len(r.Warnings) != 0 {
 		t.Fatalf("%+v", r)

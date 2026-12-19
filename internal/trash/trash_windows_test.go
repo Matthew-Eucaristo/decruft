@@ -33,3 +33,22 @@ func TestMoveToTrashRefusesLongPaths(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestRecyclePreflight(t *testing.T) {
+	if checkRecycleEntry("missing", nil, os.ErrPermission) != os.ErrPermission {
+		t.Fatal("ignored enumeration error")
+	}
+	for _, p := range []string{"relative", "C:\\", filepath.Join(t.TempDir(), "missing")} {
+		if err := checkRecyclePath(p); err == nil {
+			t.Fatalf("accepted %q", p)
+		}
+	}
+	root := t.TempDir()
+	target := t.TempDir()
+	if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
+		t.Skip(err)
+	}
+	if err := filepath.WalkDir(root, checkRecycleEntry); err == nil || !strings.Contains(err.Error(), "reparse") {
+		t.Fatalf("error: %v", err)
+	}
+}

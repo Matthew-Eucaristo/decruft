@@ -101,10 +101,11 @@ func scanWindows(_ context.Context, env *Env) Result {
 	if dumps := filepath.Join(localApp, "CrashDumps"); isDir(dumps) {
 		if it, ok := build(env, spec{
 			source: "system", category: item.System, kind: "windows-crashdumps",
-			name: "Windows crash dumps", path: dumps,
+			name: "Windows crash dumps", path: dumps, level: item.Protected,
 			explain: "Application crash minidumps saved in LocalAppData\\CrashDumps.",
-			regen:   "only recreated if an app crashes again",
+			regen:   "each dump is unique and cannot be recreated",
 		}); ok {
+			it.Action = item.Action{Kind: item.None, How: "Keep for debugging. Inspect individual dumps manually."}
 			r.Items = append(r.Items, it)
 		}
 	}

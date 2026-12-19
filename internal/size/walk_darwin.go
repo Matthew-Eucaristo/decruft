@@ -23,7 +23,7 @@ const (
 	attrFileAllocSize    = 0x00000004
 	vtypeReg             = 1
 	vtypeDir             = 2
-	bulkBufSize          = 8 * 1024
+	bulkBufSize          = 4 * 1024
 )
 
 var bulkBufPool = sync.Pool{
@@ -34,10 +34,12 @@ var bulkBufPool = sync.Pool{
 }
 
 func (w *walker) dirFast(path string, skip bool) {
-	w.dirAt(unix.AT_FDCWD, path, path, skip)
+	buf := make([]byte, len(path), len(path)+256)
+	copy(buf, path)
+	w.dirAt(unix.AT_FDCWD, path, buf, skip)
 }
 
-func (w *walker) dirAt(parent int, name, path string, skip bool) {
+func (w *walker) dirAt(parent int, name string, path []byte, skip bool) {
 	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -80,7 +82,7 @@ func (w *walker) dirAt(parent int, name, path string, skip bool) {
 			if started {
 				w.unread.Add(1)
 			} else {
-				w.dirGeneric(path, skip)
+				w.dirGeneric(string(path), skip)
 			}
 			return
 		}
@@ -106,7 +108,7 @@ func (w *walker) dirAt(parent int, name, path string, skip bool) {
 	}
 }
 
-func (w *walker) parseBulkEntry(parent int, parentPath string, skip bool, rec []byte) {
+func (w *walker) parseBulkEntry(parent int, parentPath []byte, skip bool, rec []byte) {
 	if len(rec) < 24 {
 		return
 	}
@@ -182,19 +184,20 @@ func (w *walker) parseBulkEntry(parent int, parentPath string, skip bool, rec []
 		w.repo.Store(true)
 	}
 	isDir := objType == vtypeDir
-	entrySkip := skip || (parentPath == w.root && w.opts.SkipNewestRoot != nil && w.opts.SkipNewestRoot(string(name)))
+	entrySkip := skip || (w.opts.SkipNewestRoot != nil && string(parentPath) == w.root && w.opts.SkipNewestRoot(string(name)))
 
 	if isDir {
 		if dev != w.dev && dev != 0 {
 			return
 		}
-		p := parentPath + "/" + string(name)
+		p := append(append(parentPath, '/'), name...)
 		select {
 		case w.sem <- struct{}{}:
+			child := string(p)
 			w.wg.Add(1)
 			go func() {
 				defer func() { <-w.sem; w.wg.Done() }()
-				w.dirFast(p, entrySkip)
+				w.dirFast(child, entrySkip)
 			}()
 		default:
 			w.dirAt(parent, string(name), p, entrySkip)

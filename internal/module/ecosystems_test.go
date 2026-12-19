@@ -170,6 +170,7 @@ func TestWindowsPlatformModule(t *testing.T) {
 	local := mkdir(t, home, "AppData", "Local")
 	mkdir(t, home, "scoop", "cache")
 	mkdir(t, local, "Temp", "WinGet")
+	mkdir(t, local, "CrashDumps")
 	wslDir := mkdir(t, local, "Packages", "CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc", "LocalState")
 	mustWriteFile(t, filepath.Join(wslDir, "ext4.vhdx"), "disk")
 
@@ -188,6 +189,9 @@ func TestWindowsPlatformModule(t *testing.T) {
 	byKind := map[string]item.Item{}
 	for _, it := range res.Items {
 		byKind[it.Kind] = it
+	}
+	if d := byKind["windows-crashdumps"]; d.Level != item.Protected || d.Action.Kind != item.None {
+		t.Fatalf("crash dumps must be read-only: %+v", d)
 	}
 	if byKind["scoop-cache"].Level != item.Review {
 		t.Fatalf("scoop cache: %+v", byKind["scoop-cache"])

@@ -1,13 +1,10 @@
 package module
 
 import (
-	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
-	"github.com/Matthew-Eucaristo/decruft/internal/size"
 )
 
 // spec describes one item a module offers.
@@ -72,7 +69,7 @@ func buildMeasured(env *Env, s spec, evidence ...string) (item.Item, Measured, b
 		if s.regrows {
 			it.Rebuilt = birth(s.path)
 		}
-		evidence = append(evidence, identity(s.path))
+		evidence = append(evidence, verifiedIdentity(&it, s.path))
 	}
 	protectPath(env, &it, it.Path, m)
 	if it.Level == item.Safe {
@@ -82,15 +79,12 @@ func buildMeasured(env *Env, s spec, evidence ...string) (item.Item, Measured, b
 	return it, m, true
 }
 
-// identity is a directory's device and inode, so a folder replaced between
-// scan and apply is not mistaken for the one the user saw.
-func identity(path string) string {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return "missing"
+func verifiedIdentity(it *item.Item, path string) string {
+	id := identity(path)
+	if id == "" {
+		it.Add("unknown_identity", item.Protected, "Could not verify the file identity or found a Windows reparse point.")
 	}
-	dev, ino := size.Identity(fi)
-	return fmt.Sprintf("%d:%d:%v", dev, ino, fi.Mode().Type())
+	return id
 }
 
 func protectPath(env *Env, it *item.Item, path string, m Measured) {

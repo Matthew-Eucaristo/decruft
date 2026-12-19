@@ -13,7 +13,7 @@ import (
 )
 
 func snapshotOS() *Table {
-	t := &Table{}
+	t := &Table{OpenIncomplete: true}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -26,7 +26,7 @@ func snapshotOS() *Table {
 		}
 		if json.Unmarshal(out, &rows) == nil {
 			for _, row := range rows {
-				if row.ProcessID <= 0 {
+				if row.ProcessID <= 0 || row.Name == "" {
 					continue
 				}
 				t.Procs = append(t.Procs, Proc{
@@ -35,7 +35,10 @@ func snapshotOS() *Table {
 					Args:    row.CommandLine,
 				})
 			}
-			return t
+			if len(t.Procs) > 0 {
+				t.OpenIncomplete = false
+				return t
+			}
 		}
 	}
 

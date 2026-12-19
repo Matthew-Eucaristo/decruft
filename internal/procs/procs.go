@@ -21,6 +21,7 @@ type Proc struct {
 	realCwd string
 	lowArgs string
 	normCmd string
+	ignored bool
 }
 
 type Table struct {
@@ -61,11 +62,22 @@ func (t *Table) Prepare() {
 	}
 	t.once.Do(func() {
 		fold := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+		self := t.selfPID()
+		cwds := make(map[string]string)
 		for i := range t.Procs {
 			p := &t.Procs[i]
 			p.normCmd = normCmd(p.Command)
+			p.ignored = p.PID == self || (p.normCmd == "go" && strings.Contains(p.Args, " run ") && self == os.Getpid() && p.PID == os.Getppid())
 			if p.Cwd != "" {
-				p.realCwd = pathx.Real(p.Cwd)
+				real, ok := cwds[p.Cwd]
+				if !ok {
+					real = pathx.Real(p.Cwd)
+					if fold {
+						real = strings.ToLower(real)
+					}
+					cwds[p.Cwd] = real
+				}
+				p.realCwd = real
 			}
 			if p.Args != "" {
 				if fold {
@@ -99,18 +111,6 @@ func (t *Table) Running(names ...string) bool {
 	return len(t.Matching(names...)) > 0
 }
 
-func (t *Table) ignored(p Proc) bool {
-	if p.PID == t.selfPID() {
-		return true
-	}
-	if t.SelfPID == 0 || t.SelfPID == os.Getpid() {
-		if p.PID == os.Getppid() && normCmd(p.Command) == "go" && strings.Contains(p.Args, " run ") {
-			return true
-		}
-	}
-	return false
-}
-
 func (t *Table) Matching(names ...string) []Proc {
 	if t == nil || len(names) == 0 {
 		return nil
@@ -122,7 +122,7 @@ func (t *Table) Matching(names ...string) []Proc {
 	}
 	var out []Proc
 	for _, p := range t.Procs {
-		if t.ignored(p) {
+		if p.ignored {
 			continue
 		}
 		if want[p.normCmd] {
@@ -150,7 +150,7 @@ func (t *Table) MatchingArgs(cmdNames []string, argNeedles ...string) []Proc {
 	}
 	var out []Proc
 	for _, p := range t.Procs {
-		if t.ignored(p) || p.Args == "" {
+		if p.ignored || p.Args == "" {
 			continue
 		}
 		if want != nil && !want[p.normCmd] {
@@ -182,12 +182,16 @@ func (t *Table) Inside(dir string) []Proc {
 	if fold {
 		argClean, argReal = strings.ToLower(argClean), strings.ToLower(argReal)
 	}
+	prefix := argReal
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
 	var out []Proc
 	for _, p := range t.Procs {
-		if t.ignored(p) {
+		if p.ignored {
 			continue
 		}
-		if p.realCwd != "" && pathx.SameOrWithin(realDir, p.realCwd) {
+		if p.realCwd != "" && (p.realCwd == argReal || strings.HasPrefix(p.realCwd, prefix)) {
 			out = append(out, p)
 			continue
 		}

@@ -53,7 +53,7 @@ func scanHuggingFaceInto(ctx context.Context, env *Env, source string, cat item.
 		r.Warnings = append(r.Warnings, "hf cache prune --dry-run: "+err.Error())
 	} else if ok {
 		protectPath(env, &it, hub, Measured{})
-		it.Evidence = append(it.Evidence, identity(hub))
+		it.Evidence = append(it.Evidence, verifiedIdentity(&it, hub))
 		r.Items = append(r.Items, it)
 	}
 	out, err := env.Output(ctx, nil, hf, "cache", "ls", dir, "--format", "json")
@@ -80,7 +80,7 @@ func scanHuggingFaceInto(ctx context.Context, env *Env, source string, cat item.
 		it.Bytes, it.Frees = n, n
 		it.Path = filepath.Join(hub, strings.ReplaceAll(repo.RepoType+"s--"+repo.RepoID, "/", "--"))
 		protectPath(env, &it, it.Path, Measured{})
-		it.Evidence = append(it.Evidence, identity(it.Path))
+		it.Evidence = append(it.Evidence, verifiedIdentity(&it, it.Path))
 		if repo.LastAccessed != "" {
 			it.Note = "last used " + repo.LastAccessed
 		}
