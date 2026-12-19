@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ func Xcode() Module {
 func scanXcode(ctx context.Context, env *Env) Result {
 	var r Result
 	dev := filepath.Join(env.Home, "Library", "Developer")
-	xcodeRunning := env.IsRunning("Xcode", "xcodebuild", "swift-frontend", "swift-build")
+	xcodeRunning := env.IsRunning("Xcode", "xcodebuild", "swift-frontend", "swift-build", "swiftc", "clang", "clang++", "XCBBuildService")
 	live := func(it *item.Item) {
 		if xcodeRunning {
 			it.Add("xcode_running", item.Live, "Xcode is running; quit it first so it does not write here mid-move")
@@ -82,7 +83,14 @@ func scanXcode(ctx context.Context, env *Env) Result {
 			projects[i].Name += " (" + w + ")"
 		}
 	}
-	r.Items = append(r.Items, projects...)
+	for i := range projects {
+		project := &projects[i]
+		selected := env.CheckPath == "" || env.CheckPath == project.Path || strings.HasPrefix(env.CheckPath, project.Path+string(filepath.Separator))
+		if selected && where[project.ID] != "" && !project.Regrows && project.Level == item.Review {
+			r.Items = append(r.Items, projectModuleCaches(env, project)...)
+		}
+		r.Items = append(r.Items, *project)
+	}
 
 	for _, plat := range []string{"iOS", "watchOS", "tvOS", "visionOS", "macOS"} {
 		dir := filepath.Join(dev, "Xcode", plat+" DeviceSupport")
@@ -232,6 +240,110 @@ func scanXcode(ctx context.Context, env *Env) Result {
 	r.Items = append(r.Items, sims...)
 	r.Warnings = append(r.Warnings, warn...)
 	return r
+}
+
+var moduleFile = regexp.MustCompile(`^[A-Za-z0-9_]+-[0-9A-Z]{10,32}\.(pcm|swiftmodule|d|dia|scan)$`)
+
+func projectModuleCaches(env *Env, project *item.Item) []item.Item {
+	buildDir := filepath.Join(project.Path, "Build")
+	root := filepath.Join(buildDir, "Intermediates.noindex")
+	if !isDir(buildDir) || !isDir(root) {
+		return nil
+	}
+	roots := []string{root}
+	archives := filepath.Join(root, "ArchiveIntermediates")
+	if isDir(archives) {
+		for _, scheme := range subdirs(archives) {
+			if d := filepath.Join(scheme, "IntermediateBuildFilesPath"); isDir(d) {
+				roots = append(roots, d)
+			}
+		}
+	}
+	var caches []item.Item
+	for _, dir := range roots {
+		for _, base := range []string{"ExplicitPrecompiledModules", "SwiftExplicitPrecompiledModules"} {
+			path := filepath.Join(dir, base)
+			if !isDir(path) {
+				continue
+			}
+			if env.CheckPath != "" && env.CheckPath != project.Path && env.CheckPath != path {
+				continue
+			}
+			label := "Clang modules"
+			if base == "SwiftExplicitPrecompiledModules" {
+				label = "Swift modules"
+			}
+			if dir != root {
+				label += " (archive " + filepath.Base(filepath.Dir(dir)) + ")"
+			}
+			it, ok := buildProjectModules(env, project, path, label)
+			if !ok {
+				continue
+			}
+			caches = append(caches, it)
+		}
+	}
+	return separateCaches(project, caches, "Keep project products, symbols and logs. Inspect them in Xcode.")
+}
+
+func buildProjectModules(env *Env, project *item.Item, path, label string) (item.Item, bool) {
+	it, ok := build(env, spec{
+		source: "xcode", category: item.Xcode, kind: "xcode-project-modules",
+		name: project.Name + " · " + label, path: path, level: item.Review, regrows: true,
+		explain: "Precompiled modules for this project. Keeps build products, debug symbols and project logs.",
+		regen:   "the next Xcode build recompiles modules",
+	}, identity(project.Path))
+	if !ok {
+		return it, false
+	}
+	if !recognizedModules(path) {
+		it.Add("unexpected_content", item.Protected, "Could not verify the module files or found an unexpected entry.")
+	} else {
+		it.Add("project_modules", item.Review, "Rebuildable, but the next build will be slower. Clang caches also contain compiler diagnostics.")
+	}
+	return it, true
+}
+
+func recognizedModules(path string) bool {
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) < 2 {
+		return false
+	}
+	swift := filepath.Base(path) == "SwiftExplicitPrecompiledModules"
+	files := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			return false
+		}
+		name := e.Name()
+		if name != "modules.timestamp" && !moduleFile.MatchString(name) {
+			return false
+		}
+		files[name] = true
+	}
+	if !files["modules.timestamp"] {
+		return false
+	}
+	for name := range files {
+		if name == "modules.timestamp" {
+			continue
+		}
+		ext := filepath.Ext(name)
+		if swift {
+			if ext != ".pcm" && ext != ".swiftmodule" {
+				return false
+			}
+			continue
+		}
+		if ext == ".swiftmodule" {
+			return false
+		}
+		stem := strings.TrimSuffix(name, ext)
+		if !files[stem+".pcm"] || !files[stem+".d"] || !files[stem+".scan"] || !files[stem+".dia"] {
+			return false
+		}
+	}
+	return true
 }
 
 func protectSwiftCheckouts(it *item.Item, root string) {

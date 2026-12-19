@@ -3,6 +3,8 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -312,7 +314,7 @@ func scanNodeProject(ctx context.Context, env *Env, p *workspace.Project, now ti
 
 	for _, rule := range nodeRules {
 		dir := filepath.Join(p.Path, filepath.FromSlash(rule.rel))
-		if env.CheckPath != "" && dir != env.CheckPath {
+		if env.CheckPath != "" && dir != env.CheckPath && !(rule.kind == "node_modules" && env.CheckPath == filepath.Join(dir, ".cache", "webpack")) {
 			continue
 		}
 		if !isDir(dir) || !rule.when(p) {
@@ -362,9 +364,71 @@ func scanNodeProject(ctx context.Context, env *Env, p *workspace.Project, now ti
 		if len(activeProcs) > 0 {
 			it.Add("project_live", item.Live, "process active in project ("+procs.FormatList(activeProcs, 2)+")")
 		}
+		if rule.kind == "node_modules" && it.Level == item.Review {
+			out = append(out, webpackCache(ctx, env, p, &it)...)
+		}
 		out = append(out, it)
 	}
 	return out
+}
+
+func webpackCache(ctx context.Context, env *Env, p *workspace.Project, parent *item.Item) []item.Item {
+	base := filepath.Join(parent.Path, ".cache")
+	path := filepath.Join(base, "webpack")
+	if !isDir(base) || !isDir(path) {
+		return nil
+	}
+	cache, ok := build(env, spec{
+		source: "node", category: item.Node, kind: "webpack-cache",
+		name: p.Name + " · Webpack cache", path: path, level: item.Review, regrows: true,
+		explain: "Webpack packs under node_modules. Keeps dependencies and rendered videos.",
+		regen:   "the next Webpack build, if the project still uses it",
+	}, identity(parent.Path))
+	if !ok {
+		return nil
+	}
+	if !p.InGit || env.Workspace.IsGitTracked(ctx, p.GitRoot, path) {
+		cache.Add("git_tracked", item.Protected, "Git could not confirm that the cache is untracked.")
+	}
+	if !webpackPacks(path) {
+		cache.Add("unexpected_content", item.Protected, "Could not verify every Webpack cache pack.")
+	}
+	if env.IsRunning("remotion", "webpack") {
+		cache.Add("bundler_running", item.Live, "Remotion or Webpack is running.")
+	}
+	return separateCaches(parent, []item.Item{cache}, "Keep the installed dependencies and any local changes.")
+}
+
+var packFile = regexp.MustCompile(`^(index|[0-9]+)\.pack(\.old)?$`)
+
+func webpackPacks(root string) bool {
+	found := false
+	err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			return nil
+		}
+		if !e.Type().IsRegular() || !packFile.MatchString(e.Name()) {
+			return fs.ErrInvalid
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		var magic [4]byte
+		_, err = io.ReadFull(f, magic[:])
+		f.Close()
+		if err != nil || string(magic[:]) != "wpc\x01" {
+			return fs.ErrInvalid
+		}
+		if e.Name() == "index.pack" {
+			found = true
+		}
+		return nil
+	})
+	return err == nil && found
 }
 
 func nodeInstallCmd(p *workspace.Project) string {

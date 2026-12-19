@@ -166,3 +166,24 @@ func parseSize(s string) int64 {
 	}
 	return int64(n * m)
 }
+
+func separateCaches(parent *item.Item, caches []item.Item, reason string) []item.Item {
+	if len(caches) == 0 {
+		return nil
+	}
+	parent.Add("project_remainder", item.Protected, reason)
+	parent.Action = item.Action{Kind: item.None, How: "Only the separately listed caches can be selected."}
+	var bytes, frees int64
+	for _, it := range caches {
+		bytes += it.Bytes
+		frees += it.Frees
+	}
+	if bytes > parent.Bytes || frees > parent.Frees || bytes-frees > parent.Bytes-parent.Frees {
+		parent.Add("size_changed", item.Protected, "Project contents changed during measurement. Scan again.")
+		return nil
+	}
+	parent.Bytes -= bytes
+	parent.Frees -= frees
+	parent.Note = joinNote(parent.Note, "excludes the separately listed caches")
+	return caches
+}

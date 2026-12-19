@@ -161,3 +161,33 @@ func TestSimulatorPathProtection(t *testing.T) {
 		t.Fatal(it)
 	}
 }
+
+func TestProjectModulesKeepSymbolsAndRejectChanges(t *testing.T) {
+	env := fakeEnv(t, nil)
+	dir := mkdir(t, env.Home, "Library", "Developer", "Xcode", "DerivedData", "Runner-abcdefghijklmnopqrstuvwxyz")
+	cache := mkdir(t, dir, "Build", "Intermediates.noindex", "ArchiveIntermediates", "Runner", "IntermediateBuildFilesPath", "ExplicitPrecompiledModules")
+	mustWriteFile(t, filepath.Join(dir, "info.plist"), "<plist><dict><key>WorkspacePath</key><string>/tmp/Runner.xcworkspace</string></dict></plist>")
+	mustWriteFile(t, filepath.Join(dir, "symbols.dSYM"), "keep")
+	mustWriteFile(t, filepath.Join(cache, "modules.timestamp"), "")
+	for _, ext := range []string{"pcm", "dia", "d", "scan"} {
+		mustWriteFile(t, filepath.Join(cache, "Foundation-0123456789."+ext), "generated")
+	}
+	env.Measure = measure
+	items := scanXcode(context.Background(), env).Items
+	if len(items) != 2 || items[0].Path != cache || items[0].Level != item.Review || items[0].Auto() || items[1].Selectable() {
+		t.Fatal(items)
+	}
+	total := measure(dir)
+	if items[0].Bytes+items[1].Bytes != total.Bytes || items[0].Frees+items[1].Frees != total.Frees {
+		t.Fatal(items)
+	}
+	env.CheckPath = cache
+	mustWriteFile(t, filepath.Join(cache, "app.ipa"), "export")
+	if got := scanXcode(context.Background(), env).Items[0]; got.Selectable() || !got.Has("unexpected_content") {
+		t.Fatal(got)
+	}
+	env.Running = func(name string) bool { return name == "xcodebuild" }
+	if got := scanXcode(context.Background(), env).Items; len(got) != 1 || got[0].Level != item.Live {
+		t.Fatal(got)
+	}
+}

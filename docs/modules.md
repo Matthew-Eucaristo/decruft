@@ -2,6 +2,8 @@
 
 All modules run inside one self-contained binary on macOS, Linux and Windows, sharing a single process snapshot (`internal/procs`) and a single workspace project graph (`internal/workspace`). Commands run with stdin closed and quiet environment variables (`HOMEBREW_NO_AUTO_UPDATE`, `NO_COLOR`, `PIP_NO_INPUT`, `HF_HUB_OFFLINE`, …).
 
+Recognized Xcode project module caches and Webpack packs inside `node_modules/.cache/webpack` appear separately for review. Their sizes are deducted from their parent folders, which are then protected. Unknown contents block selection. Removal uses the Trash by default. Clang module caches include compiler diagnostics.
+
 | Module | Discovery | Cleanup | Live / Used-vs-Unused Guard |
 |---|---|---|---|
 | Go | `go env -json GOCACHE GOMODCACHE`, `golangci-lint cache status`, `gopls` cache dir | `go clean -cache`, `go clean -modcache`, `golangci-lint cache clean`, guarded folder (`gopls`) | Only the hexadecimal build cache shards and `log.txt` count toward `go clean -cache`. Module sources require review. Live whenever `go`, `compile`, `link`, `vet`, `cgo`, `gopls`, `dlv`, or `test2json` is running (prevents mid-build `directory not empty` races) |

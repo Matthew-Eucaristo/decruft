@@ -148,7 +148,9 @@ func (e *Executor) check(ctx context.Context, it item.Item) (item.Item, string) 
 	}
 	measure := env.Measure
 	env.Measure = func(p string) module.Measured {
-		if measure != nil && (p == it.Path || ((it.Kind == "go-build-cache" || it.Kind == "pip-cache") && filepath.Dir(p) == it.Path)) {
+		parent := (it.Kind == "xcode-project-modules" || it.Kind == "webpack-cache") && pathx.Within(p, it.Path)
+		child := (it.Kind == "go-build-cache" || it.Kind == "pip-cache") && filepath.Dir(p) == it.Path
+		if measure != nil && (p == it.Path || parent || child) {
 			return measure(p)
 		}
 		if _, err := os.Lstat(p); err != nil {

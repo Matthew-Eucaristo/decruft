@@ -60,7 +60,7 @@ type Options struct {
 
 var globalSem = func() chan struct{} {
 	if runtime.GOOS == "darwin" {
-		return make(chan struct{}, 12)
+		return make(chan struct{}, 9)
 	}
 	return make(chan struct{}, min(16, max(4, runtime.NumCPU()*2)))
 }()

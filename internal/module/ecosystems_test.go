@@ -230,3 +230,38 @@ func TestFlutterBuildChangesAfterExport(t *testing.T) {
 		t.Fatal(fresh)
 	}
 }
+
+func TestWebpackCacheAfterSwitchToVite(t *testing.T) {
+	env := fakeEnv(t, nil)
+	root := mkdir(t, env.Home, "dev", "video")
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	mustWriteFile(t, filepath.Join(root, "package.json"), `{"dependencies":{"vite":"7.0.0"}}`)
+	cache := mkdir(t, root, "node_modules", ".cache", "webpack")
+	mustWriteFile(t, filepath.Join(root, "node_modules", "patched.js"), "edited")
+	pack := filepath.Join(cache, "index.pack")
+	mustWriteFile(t, pack, "wpc\x01payload")
+	ctx := context.Background()
+	env.Workspace = workspace.Scan(ctx, env.Home, []string{root}, "")
+	env.Measure = measure
+	items := Node().Scan(ctx, env).Items
+	if len(items) != 2 || items[0].Path != cache || items[0].Level != item.Review || items[0].Auto() || items[1].Selectable() {
+		t.Fatal(items)
+	}
+	if items[0].Bytes+items[1].Bytes != measure(filepath.Join(root, "node_modules")).Bytes {
+		t.Fatal(items)
+	}
+	env.CheckPath = cache
+	mustWriteFile(t, pack, "user data")
+	if it := Node().Scan(ctx, env).Items[0]; it.Selectable() || !it.Has("unexpected_content") {
+		t.Fatal(it)
+	}
+	mustWriteFile(t, pack, "wpc\x01payload")
+	if out, err := exec.Command("git", "-C", root, "add", "-f", "node_modules/.cache/webpack/index.pack").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if it := Node().Scan(ctx, env).Items[0]; it.Selectable() || !it.Has("git_tracked") {
+		t.Fatal(it)
+	}
+}

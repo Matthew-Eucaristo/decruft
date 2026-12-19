@@ -5,7 +5,6 @@ package size
 import (
 	"encoding/binary"
 	"os"
-	"path/filepath"
 	"sync"
 	"unsafe"
 
@@ -189,7 +188,7 @@ func (w *walker) parseBulkEntry(parent int, parentPath string, skip bool, rec []
 		if dev != w.dev && dev != 0 {
 			return
 		}
-		p := filepath.Join(parentPath, string(name))
+		p := parentPath + "/" + string(name)
 		select {
 		case w.sem <- struct{}{}:
 			w.wg.Add(1)
