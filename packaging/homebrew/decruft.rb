@@ -4,8 +4,8 @@
 class Decruft < Formula
   desc "See and reclaim what a developer's machine accumulates, the official way"
   homepage "https://github.com/Matthew-Eucaristo/decruft"
-  url "https://github.com/Matthew-Eucaristo/decruft/archive/refs/tags/v0.10.0.tar.gz"
-  sha256 "4d9199c639d072f3841b3744c5bf13e824687a68fc6811a91a4961e947138d80"
+  url "https://github.com/Matthew-Eucaristo/decruft/archive/refs/tags/v0.11.0.tar.gz"
+  sha256 "cf741b19edc3822db46e6123a98ca09491e58d778b34f2150b6cc5317c449e6f"
   license "MIT"
   head "https://github.com/Matthew-Eucaristo/decruft.git", branch: "main"
 
