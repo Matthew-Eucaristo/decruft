@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
+	"github.com/Matthew-Eucaristo/decruft/internal/procs"
 	"github.com/Matthew-Eucaristo/decruft/internal/workspace"
 )
 
@@ -67,6 +68,7 @@ func TestParseSize(t *testing.T) {
 func TestGoUsesGoEnvAndGoClean(t *testing.T) {
 	env := fakeEnv(t, nil)
 	cache, mod := mkdir(t, env.Home, "gocache"), mkdir(t, env.Home, "go", "pkg", "mod")
+	mkdir(t, cache, "f0")
 	env.LookPath = func(n string) (string, error) {
 		if n == "go" {
 			return "/bin/go", nil
@@ -315,8 +317,8 @@ func TestAndroid(t *testing.T) {
 	if g := kinds["Gradle 9.5.0 cache"]; g.Level != item.Review || !strings.Contains(g.Reasons[0].Detail, "shop-app") {
 		t.Fatalf("used Gradle version should be Review naming shop-app: %+v", g)
 	}
-	if g := kinds["Gradle 8.10.2 cache"]; g.Level != item.Safe {
-		t.Fatalf("orphaned Gradle version should be Safe: %+v", g)
+	if g := kinds["Gradle 8.10.2 cache"]; g.Level != item.Review {
+		t.Fatalf("orphaned Gradle version should require review: %+v", g)
 	}
 	if g := kinds["Gradle dependency cache"]; g.Level != item.Review {
 		t.Fatalf("Gradle modules-2 should be Review: %+v", g)
@@ -450,7 +452,7 @@ func TestUvCacheIsLiveWhileUvRuns(t *testing.T) {
 	}
 	env.Output = func(context.Context, []string, ...string) ([]byte, error) { return []byte(dir + "\n"), nil }
 	it := scanPython(context.Background(), env).Items[0]
-	if it.Level != item.Safe || !slices.Contains(it.Action.Env, "UV_LOCK_TIMEOUT=10") {
+	if it.Level != item.Review || !slices.Contains(it.Action.Env, "UV_LOCK_TIMEOUT=10") {
 		t.Fatalf("idle uv: %+v", it)
 	}
 	for _, name := range []string{"uv", "uvx"} {
@@ -494,13 +496,23 @@ func TestHuggingFaceUsesHfCache(t *testing.T) {
 	}
 	hub := filepath.Join(env.Home, ".cache", "huggingface", "hub")
 	prune, repo := r.Items[0], r.Items[1]
-	if prune.Level != item.Safe || prune.Frees != 4_700_000_000 || !slices.Equal(prune.Action.Argv, []string{"/bin/hf", "cache", "prune", "--cache-dir=" + hub, "--yes"}) || !prune.Auto() {
+	if prune.Level != item.Review || prune.Frees != 4_700_000_000 || !slices.Equal(prune.Action.Argv, []string{"/bin/hf", "cache", "prune", "--cache-dir=" + hub, "--yes"}) || prune.Auto() {
 		t.Fatalf("prune: %+v", prune)
 	}
 	if repo.Level != item.Review || !repo.UpTo || repo.Frees != 486_200_000 || repo.Note != "last used 4 weeks ago" ||
 		!slices.Equal(repo.Action.Argv, []string{"/bin/hf", "cache", "rm", "--cache-dir=" + hub, "model/Systran/faster-whisper-small", "--yes"}) ||
 		repo.Path != filepath.Join(hub, "models--Systran--faster-whisper-small") {
 		t.Fatalf("repo: %+v", repo)
+	}
+	env.Procs = &procs.Table{OpenIncomplete: true}
+	guarded := scanHuggingFace(context.Background(), env)
+	if len(guarded.Items) != 2 {
+		t.Fatal(guarded)
+	}
+	for _, it := range guarded.Items {
+		if it.Selectable() || !it.Has("incomplete_process_check") {
+			t.Fatal(it)
+		}
 	}
 }
 
@@ -720,5 +732,41 @@ func TestPipDoesNotClaimSelfcheck(t *testing.T) {
 	items := scanPython(ctx, env).Items
 	if len(items) != 1 || items[0].Frees != 8192 || !items[0].UpTo || items[0].Path != cache {
 		t.Fatal(items)
+	}
+}
+
+func TestAutomaticCleanupRequiresPositiveEvidence(t *testing.T) {
+	env := fakeEnv(t, nil)
+	dir := mkdir(t, env.Home, "cache")
+	for _, kind := range []string{"new-kind", "pytest-cache", "go-mod-cache", "dart-tool", "python-venv", "pnpm-store", "uv-cache", "apple-cache", "xcode-derived-data", "node_modules", "flutter-build"} {
+		it, ok := build(env, spec{kind: kind, path: dir, level: item.Safe, regrows: true})
+		if !ok || it.Level != item.Review || it.Auto() || len(it.Reasons) == 0 {
+			t.Fatal(it)
+		}
+	}
+	s := spec{kind: "xcode-derived-data", path: dir, sharedCompilerCache: true}
+	it, ok := build(env, s)
+	if !ok || !it.Auto() {
+		t.Fatal(it)
+	}
+	env.Procs = &procs.Table{OpenIncomplete: true}
+	if it, _ := build(env, s); it.Selectable() || !it.Has("incomplete_process_check") {
+		t.Fatal(it)
+	}
+	env.Procs = nil
+	for _, m := range []Measured{{Bytes: 1, Frees: 1, Repo: true}, {Bytes: 1, Frees: 1, Unreadable: true}} {
+		env.Measure = func(string) Measured { return m }
+		if it, _ := build(env, s); it.Level != item.Protected || it.Selectable() {
+			t.Fatal(it)
+		}
+	}
+}
+
+func TestCommandCannotAutoCleanCheckout(t *testing.T) {
+	env := fakeEnv(t, nil)
+	env.Measure = func(string) Measured { return Measured{Bytes: 99, Frees: 99, Repo: true} }
+	it, ok := build(env, spec{kind: "golangci-lint-cache", argv: []string{"golangci-lint", "cache", "clean"}, path: env.Home})
+	if !ok || it.Selectable() || !it.Has("nested_repository") {
+		t.Fatal(it)
 	}
 }

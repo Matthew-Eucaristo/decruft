@@ -168,9 +168,9 @@
       <article class="cat" style="--c:#6E7CF5">
         <header><i></i><h3>Xcode &amp; Simulators</h3></header>
         <ul>
-          <li><span>DerivedData per project</span><code>deleted (Xcode closed)</code><span class="lv safe">● safe</span></li>
+          <li><span>DerivedData per project</span><code>Trash after review</code><span class="lv review">▲ review</span></li>
           <li><span>DeviceSupport per OS version</span><code>to the Trash (Xcode closed)</code><span class="lv review">▲ review</span></li>
-          <li><span>Unavailable simulators</span><code>xcrun simctl delete unavailable</code><span class="lv safe">● safe</span></li>
+          <li><span>Unavailable simulators</span><code>xcrun simctl delete unavailable</code><span class="lv review">▲ review</span></li>
           <li><span>Simulator devices &amp; runtimes</span><code>xcrun simctl runtime delete &lt;id&gt;</code><span class="lv review">▲ review</span></li>
           <li><span>Archives (hold your dSYMs)</span><code>Xcode › Organizer</code><span class="lv protected">■ protected</span></li>
         </ul>
@@ -179,7 +179,7 @@
         <header><i></i><h3>Go</h3></header>
         <ul>
           <li><span>Build cache</span><code>go clean -cache</code><span class="lv safe">● safe</span></li>
-          <li><span>Module cache</span><code>go clean -modcache</code><span class="lv safe">● safe</span></li>
+          <li><span>Module cache</span><code>go clean -modcache</code><span class="lv review">▲ review</span></li>
           <li><span>golangci-lint cache</span><code>golangci-lint cache clean</code><span class="lv safe">● safe</span></li>
         </ul>
       </article>
@@ -193,10 +193,10 @@
       <article class="cat" style="--c:#B48CF2">
         <header><i></i><h3>Package caches</h3></header>
         <ul>
-          <li><span>CocoaPods</span><code>pod cache clean --all</code><span class="lv safe">● safe</span></li>
-          <li><span>uv</span><code>uv cache prune</code><span class="lv safe">● safe</span></li>
-          <li><span>pip</span><code>pip cache purge</code><span class="lv safe">● safe</span></li>
-          <li><span>Hugging Face</span><code>hf cache prune</code><span class="lv safe">● safe</span></li>
+          <li><span>CocoaPods</span><code>pod cache clean --all</code><span class="lv review">▲ review</span></li>
+          <li><span>uv</span><code>uv cache prune</code><span class="lv review">▲ review</span></li>
+          <li><span>pip</span><code>pip cache purge</code><span class="lv review">▲ review</span></li>
+          <li><span>Hugging Face</span><code>hf cache prune</code><span class="lv review">▲ review</span></li>
         </ul>
       </article>
       <article class="cat" style="--c:#E879B9">
@@ -297,7 +297,7 @@
       <article><h3><span class="sg">⌘</span>The official way only</h3><p>Caches go through their own tool's command, folders without one are removed by decruft, and worktrees get a verified rescue bundle. <code>sudo</code> commands and apps that manage their own data are shown, never run.</p></article>
       <article><h3><span class="sg">⎔</span>Pinned to what you saw</h3><p>Every item carries a fingerprint of its state: path, folder identity, level, command. Right before acting, decruft re-reads it, refuses on any change, and acts on the fresh copy only.</p></article>
       <article><h3><span class="sg live">◉</span>Live means hands off</h3><p>DerivedData while Xcode runs, a booted simulator or its runtime, the SDK while Android Studio runs, uv's cache while a uv process holds it: shown as live, never selectable.</p></article>
-      <article><h3><span class="sg">⌫</span>Delete what rebuilds, keep what is costly</h3><p>Safe items, which their tools make again (caches, build output, <code>node_modules</code>, DerivedData), are deleted. Review folders go to the Trash, where Put Back restores them; <code>--permanent</code> deletes those too. A retired worktree always goes to the Trash with a rescue bundle of its unpushed work.</p></article>
+      <article><h3><span class="sg">⌫</span>Delete what rebuilds, keep what is costly</h3><p>Only disposable local caches qualify for automatic cleanup. Project builds, installed dependencies, downloads and package store pruning require review. Review folders go to the Trash, where Put Back restores them; <code>--permanent</code> deletes those too. A retired worktree always goes to the Trash with a rescue bundle of its unpushed work.</p></article>
       <article><h3><span class="sg">⊘</span>Fail closed</h3><p>An unknown safety level, unreadable tool output or another contract version: the item is protected or the source is skipped, with a warning. Never a guess.</p></article>
       <article><h3><span class="sg">⛬</span>Guarded folder removals</h3><p>Absolute paths, inside your home folder, at least three levels deep, never through a symlink. Commands run by absolute path with fixed arguments, stdin closed, never through a shell.</p></article>
       <article><h3><span class="sg">◌</span>Read-only modes</h3><p><code>--list</code>, <code>--json</code> and <code>--dry-run</code> never change anything. <code>--yes</code> takes safe items only, never review ones.</p></article>
@@ -308,10 +308,10 @@
       <div class="window">
         <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">the receipt</span></div>
 <pre class="term static" aria-label="Example receipt"><span class="m b">decruft · done in 2s</span>
-  <span class="g">✓ Deleted</span>                 1.8 GB   10 item(s)  <span class="f">folders, not kept in the Trash</span>
-  <span class="g">✓ Freed now</span>                1.5 GB    6 item(s)  <span class="f">xcrun simctl delete unavailable · go clean -cache · …</span>
+  <span class="g">✓ Deleted</span>                 94.4 MB    1 item(s)  <span class="f">folders, not kept in the Trash</span>
+  <span class="g">✓ Freed now</span>                629.1 MB    1 item(s)  <span class="f">go clean -cache</span>
 
-    <b>Free space  1.8 GB → 5.1 GB   +3.3 GB measured</b>
+    <b>Free space  1.8 GB → 2.5 GB   +723.5 MB measured</b>
     <span class="f">↺ Build caches (Go, Homebrew, DerivedData) come back as you work; that is normal.</span></pre>
       </div>
       <p class="caption">The receipt measures the change in free space. Files moved to the Trash still occupy space until you empty it.</p>

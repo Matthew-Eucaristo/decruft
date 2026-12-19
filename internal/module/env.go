@@ -62,7 +62,9 @@ func (e *Env) Prepare(ctx context.Context) {
 		return
 	}
 	if e.Procs == nil && e.Running == nil {
-		e.Procs = procs.Snapshot()
+		done := make(chan *procs.Table, 1)
+		go func() { done <- procs.Snapshot() }()
+		defer func() { e.Procs = <-done }()
 	}
 	if e.Workspace == nil {
 		var fndk string
@@ -114,6 +116,7 @@ func (e *Env) IsRunning(names ...string) bool {
 type Measured struct {
 	Bytes, Frees int64
 	Newest       time.Time
+	Repo         bool
 	Unreadable   bool // part of it could not be read; sizes are a lower bound
 	Missing      bool
 }
@@ -188,12 +191,12 @@ func measure(path string) Measured {
 	}
 	opts := size.Options{CheckClones: runtime.GOOS == "darwin"}
 	if filepath.Base(path) == "node_modules" {
-		opts.SkipNewest = func(rel string, _ bool) bool {
-			return rel == ".cache" || rel == ".vite" || strings.HasPrefix(rel, ".cache/") || strings.HasPrefix(rel, ".vite/")
+		opts.SkipNewestRoot = func(rel string) bool {
+			return rel == ".cache" || rel == ".vite"
 		}
 	}
 	r := size.Measure(path, opts)
-	return Measured{Bytes: r.Size.Allocated, Frees: r.Size.Exclusive(), Newest: r.Newest, Unreadable: r.Unreadable > 0}
+	return Measured{Bytes: r.Size.Allocated, Frees: r.Size.Exclusive(), Newest: r.Newest, Repo: r.Repo, Unreadable: r.Unreadable > 0}
 }
 
 // Module is one built-in area.

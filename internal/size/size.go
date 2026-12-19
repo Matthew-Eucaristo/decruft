@@ -37,7 +37,7 @@ func (s Size) Add(o Size) Size {
 type Result struct {
 	Size Size
 	// Newest is the newest modification time of a regular file, ignoring
-	// entries Options.SkipNewest rejects.
+	// entries Options.SkipNewestRoot rejects.
 	Newest time.Time
 	// Repo is set when a .git lies below the root: someone's checkout, not
 	// a generated directory.
@@ -49,10 +49,8 @@ type Result struct {
 
 // Options tune a measurement.
 type Options struct {
-	// SkipNewest, given a slash-separated path relative to the root, says
-	// whether that file (or everything in that directory) is left out of
-	// Newest.
-	SkipNewest func(rel string, dir bool) bool
+	// SkipNewestRoot excludes a top-level entry and its descendants from Newest.
+	SkipNewestRoot func(name string) bool
 	// CheckClones asks APFS for ATTR_CMNEXT_PRIVATESIZE on regular files to
 	// exclude copy-on-write clone blocks (e.g. pnpm/bun node_modules, worktrees).
 	// Skipping it on non-cloned caches avoids APFS extent-tree contention.
@@ -62,7 +60,7 @@ type Options struct {
 
 var globalSem = func() chan struct{} {
 	if runtime.GOOS == "darwin" {
-		return make(chan struct{}, 8)
+		return make(chan struct{}, 12)
 	}
 	return make(chan struct{}, min(16, max(4, runtime.NumCPU()*2)))
 }()
@@ -98,6 +96,10 @@ func Measure(root string, opts Options) Result {
 	if opts.Workers > 0 {
 		sem = make(chan struct{}, opts.Workers)
 	}
+	if runtime.GOOS == "darwin" {
+		sem <- struct{}{}
+		defer func() { <-sem }()
+	}
 	w := &walker{root: root, opts: opts, sem: sem, links: map[fileID]*link{}}
 	fi, err := os.Lstat(root)
 	if err != nil {
@@ -109,7 +111,7 @@ func Measure(root string, opts Options) Result {
 		w.file(root, fi, n, false)
 	} else {
 		w.alloc.Add(n)
-		w.dirFast(root, "", false)
+		w.dirFast(root, false)
 	}
 	w.wg.Wait()
 	for _, l := range w.links {
@@ -126,7 +128,7 @@ func Measure(root string, opts Options) Result {
 
 // dirGeneric reads one directory using portable os.ReadDir + FileInfo; rel is
 // its path below the root and skip means its files do not count for Newest.
-func (w *walker) dirGeneric(path, rel string, skip bool) {
+func (w *walker) dirGeneric(path string, skip bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -141,10 +143,6 @@ func (w *walker) dirGeneric(path, rel string, skip bool) {
 	}
 	for _, e := range entries {
 		p := filepath.Join(path, e.Name())
-		r := e.Name()
-		if rel != "" {
-			r = rel + "/" + r
-		}
 		if e.Name() == ".git" {
 			w.repo.Store(true)
 		}
@@ -153,7 +151,7 @@ func (w *walker) dirGeneric(path, rel string, skip bool) {
 			continue
 		}
 		n, id, _ := diskUsage(info)
-		skip := skip || (w.opts.SkipNewest != nil && w.opts.SkipNewest(r, info.IsDir()))
+		skip := skip || (path == w.root && w.opts.SkipNewestRoot != nil && w.opts.SkipNewestRoot(e.Name()))
 		if info.IsDir() {
 			if id.dev != w.dev && id.dev != 0 {
 				continue // another filesystem mounted inside
@@ -164,10 +162,10 @@ func (w *walker) dirGeneric(path, rel string, skip bool) {
 				w.wg.Add(1)
 				go func() {
 					defer func() { <-w.sem; w.wg.Done() }()
-					w.dirGeneric(p, r, skip)
+					w.dirGeneric(p, skip)
 				}()
 			default:
-				w.dirGeneric(p, r, skip)
+				w.dirGeneric(p, skip)
 			}
 			continue
 		}

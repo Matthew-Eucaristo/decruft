@@ -18,7 +18,6 @@ func TestNodeSmartUsageDifferentiation(t *testing.T) {
 	root := mkdir(t, home, "dev")
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 
-	// Old idle project with lockfile → Safe node_modules and .next
 	oldProj := mkdir(t, root, "old-web")
 	mustWriteFile(t, filepath.Join(oldProj, "package.json"), `{"name":"old-web","dependencies":{"next":"15.0.0"}}`)
 	mustWriteFile(t, filepath.Join(oldProj, "pnpm-lock.yaml"), "lockfileVersion: 9\n")
@@ -66,11 +65,11 @@ func TestNodeSmartUsageDifferentiation(t *testing.T) {
 		byName[it.Name] = it
 	}
 
-	if got := byName["old-web · node_modules"]; got.Level != item.Safe {
-		t.Fatalf("old-web node_modules: want safe, got %+v", got)
+	if got := byName["old-web · node_modules"]; got.Level != item.Review {
+		t.Fatalf("old-web node_modules: want review, got %+v", got)
 	}
-	if got := byName["old-web · .next"]; got.Level != item.Safe {
-		t.Fatalf("old-web .next: want safe, got %+v", got)
+	if got := byName["old-web · .next"]; got.Level != item.Review {
+		t.Fatalf("old-web .next: want review, got %+v", got)
 	}
 	if got := byName["live-web · node_modules"]; got.Level != item.Live {
 		t.Fatalf("live-web node_modules: want live, got %+v", got)
@@ -110,22 +109,22 @@ func TestRustAndPythonSmartDetection(t *testing.T) {
 	env.Procs = &procs.Table{SelfPID: 999}
 
 	rsRes := Rust().Scan(context.Background(), env)
-	if len(rsRes.Items) != 1 || rsRes.Items[0].Level != item.Safe {
+	if len(rsRes.Items) != 1 || rsRes.Items[0].Level != item.Review {
 		t.Fatalf("rust target: %+v", rsRes.Items)
 	}
 
 	pyRes := Python().Scan(context.Background(), env)
 	foundVenv, foundPytest := false, false
 	for _, it := range pyRes.Items {
-		if it.Kind == "python-venv" && it.Level == item.Safe {
+		if it.Kind == "python-venv" && it.Level == item.Review {
 			foundVenv = true
 		}
-		if it.Kind == "pytest-cache" && it.Level == item.Safe {
+		if it.Kind == "pytest-cache" && it.Level == item.Review {
 			foundPytest = true
 		}
 	}
 	if !foundVenv || !foundPytest {
-		t.Fatalf("python items missing safe venv/pytest: %+v", pyRes.Items)
+		t.Fatalf("python items missing review venv or pytest: %+v", pyRes.Items)
 	}
 }
 
@@ -146,11 +145,11 @@ func TestPolyglotBrowserAndJetBrainsSmartDetection(t *testing.T) {
 	for _, it := range res.Items {
 		byName[it.Name] = it
 	}
-	if got := byName["Playwright browser binaries"]; got.Level != item.Safe {
-		t.Fatalf("unreferenced Playwright should be safe: %+v", got)
+	if got := byName["Playwright browser binaries"]; got.Level != item.Review {
+		t.Fatalf("unreferenced Playwright should require review: %+v", got)
 	}
-	if got := byName["JetBrains cache · GoLand2025.2"]; got.Level != item.Safe {
-		t.Fatalf("superseded JetBrains cache should be safe: %+v", got)
+	if got := byName["JetBrains cache · GoLand2025.2"]; got.Level != item.Review {
+		t.Fatalf("superseded JetBrains cache should require review: %+v", got)
 	}
 	if got := byName["JetBrains cache · GoLand2026.1"]; got.Level != item.Review {
 		t.Fatalf("current JetBrains cache should be review: %+v", got)
@@ -190,10 +189,10 @@ func TestWindowsPlatformModule(t *testing.T) {
 	for _, it := range res.Items {
 		byKind[it.Kind] = it
 	}
-	if byKind["scoop-cache"].Level != item.Safe {
+	if byKind["scoop-cache"].Level != item.Review {
 		t.Fatalf("scoop cache: %+v", byKind["scoop-cache"])
 	}
-	if byKind["winget-cache"].Level != item.Safe {
+	if byKind["winget-cache"].Level != item.Review {
 		t.Fatalf("winget cache: %+v", byKind["winget-cache"])
 	}
 	if byKind["wsl-vhdx"].Level != item.Protected || byKind["wsl-vhdx"].Category != item.Containers {
@@ -219,7 +218,7 @@ func TestFlutterBuildChangesAfterExport(t *testing.T) {
 	ctx := context.Background()
 	env.Workspace = workspace.Scan(ctx, env.Home, []string{project}, "")
 	items := scanFlutter(ctx, env).Items
-	if len(items) != 1 || !items[0].Auto() {
+	if len(items) != 1 || items[0].Level != item.Review || items[0].Auto() || items[0].Has("release_output") {
 		t.Fatal(items)
 	}
 	items[0].Seal()

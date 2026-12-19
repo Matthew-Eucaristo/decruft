@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/format"
 	"github.com/Matthew-Eucaristo/decruft/internal/item"
@@ -73,14 +72,13 @@ type Step struct {
 }
 
 type Executor struct {
-	Mode            Mode
-	Home            string
-	Env             *module.Env
-	Modules         []module.Module
-	Run             func(ctx context.Context, extraEnv []string, argv []string) error
-	Free            func(path string) int64
-	MoveToTrash     func(path string) error
-	lastProcRefresh time.Time
+	Mode        Mode
+	Home        string
+	Env         *module.Env
+	Modules     []module.Module
+	Run         func(ctx context.Context, extraEnv []string, argv []string) error
+	Free        func(path string) int64
+	MoveToTrash func(path string) error
 }
 
 func Plan(items []item.Item) []Step {
@@ -144,12 +142,15 @@ func (e *Executor) check(ctx context.Context, it item.Item) (item.Item, string) 
 	env := *e.Env
 	env.CheckPath = it.Path
 	env.CheckKind = it.Kind
-	if env.Running == nil && env.OS != "test" && time.Since(e.lastProcRefresh) > 750*time.Millisecond {
+	if env.Running == nil && env.OS != "test" {
 		e.Env.RefreshProcs()
 		env.Procs = e.Env.Procs
-		e.lastProcRefresh = time.Now()
 	}
+	measure := env.Measure
 	env.Measure = func(p string) module.Measured {
+		if measure != nil && (p == it.Path || ((it.Kind == "go-build-cache" || it.Kind == "pip-cache") && filepath.Dir(p) == it.Path)) {
+			return measure(p)
+		}
 		if _, err := os.Lstat(p); err != nil {
 			return module.Measured{Missing: true}
 		}

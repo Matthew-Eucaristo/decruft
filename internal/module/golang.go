@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -46,7 +47,28 @@ func scanGo(ctx context.Context, env *Env) Result {
 	}
 
 	if vars.GOCACHE != "" && vars.GOCACHE != "off" {
-		if it, ok := build(env, spec{
+		cacheEnv := *env
+		cacheEnv.Measure = func(root string) Measured {
+			var total Measured
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				return Measured{Missing: os.IsNotExist(err), Unreadable: true}
+			}
+			for _, entry := range entries {
+				n := entry.Name()
+				const hex = "0123456789abcdef"
+				if n != "log.txt" && !(len(n) == 2 && strings.IndexByte(hex, n[0]) >= 0 && strings.IndexByte(hex, n[1]) >= 0) {
+					continue
+				}
+				m := env.Measure(filepath.Join(root, n))
+				total.Bytes += m.Bytes
+				total.Frees += m.Frees
+				total.Repo = total.Repo || m.Repo
+				total.Unreadable = total.Unreadable || m.Unreadable
+			}
+			return total
+		}
+		if it, ok := build(&cacheEnv, spec{
 			source: "go", category: item.Go, kind: "go-build-cache", name: "Go build cache", path: vars.GOCACHE,
 			argv:    []string{goBin, "clean", "-cache"},
 			explain: "Compiled packages and test results that go build and go test reuse (includes -testcache).",

@@ -64,6 +64,7 @@ func scanPython(ctx context.Context, env *Env) Result {
 					m := env.Measure(path)
 					total.Bytes += m.Bytes
 					total.Frees += m.Frees
+					total.Repo = total.Repo || m.Repo
 					total.Unreadable = total.Unreadable || m.Unreadable
 				}
 				return total

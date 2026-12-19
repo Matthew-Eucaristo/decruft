@@ -34,8 +34,12 @@ var bulkBufPool = sync.Pool{
 	},
 }
 
-func (w *walker) dirFast(path, rel string, skip bool) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+func (w *walker) dirFast(path string, skip bool) {
+	w.dirAt(unix.AT_FDCWD, path, path, skip)
+}
+
+func (w *walker) dirAt(parent int, name, path string, skip bool) {
+	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			w.unread.Add(1)
@@ -77,7 +81,7 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 			if started {
 				w.unread.Add(1)
 			} else {
-				w.dirGeneric(path, rel, skip)
+				w.dirGeneric(path, skip)
 			}
 			return
 		}
@@ -97,13 +101,13 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 				w.unread.Add(1)
 				return
 			}
-			w.parseBulkEntry(path, rel, skip, buf[off:off+entryLen])
+			w.parseBulkEntry(fd, path, skip, buf[off:off+entryLen])
 			off += entryLen
 		}
 	}
 }
 
-func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
+func (w *walker) parseBulkEntry(parent int, parentPath string, skip bool, rec []byte) {
 	if len(rec) < 24 {
 		return
 	}
@@ -179,15 +183,7 @@ func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
 		w.repo.Store(true)
 	}
 	isDir := objType == vtypeDir
-	var r string
-	entrySkip := skip
-	if !skip && w.opts.SkipNewest != nil {
-		r = string(name)
-		if rel != "" {
-			r = rel + "/" + r
-		}
-		entrySkip = w.opts.SkipNewest(r, isDir)
-	}
+	entrySkip := skip || (parentPath == w.root && w.opts.SkipNewestRoot != nil && w.opts.SkipNewestRoot(string(name)))
 
 	if isDir {
 		if dev != w.dev && dev != 0 {
@@ -199,10 +195,10 @@ func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
 			w.wg.Add(1)
 			go func() {
 				defer func() { <-w.sem; w.wg.Done() }()
-				w.dirFast(p, r, entrySkip)
+				w.dirFast(p, entrySkip)
 			}()
 		default:
-			w.dirFast(p, r, entrySkip)
+			w.dirAt(parent, string(name), p, entrySkip)
 		}
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -23,10 +24,26 @@ type Proc struct {
 }
 
 type Table struct {
-	Procs    []Proc
-	CwdKnown bool
-	SelfPID  int
-	once     sync.Once
+	Procs          []Proc
+	CwdKnown       bool
+	OpenIncomplete bool
+	openPaths      []string
+	SelfPID        int
+	once           sync.Once
+}
+
+func (t *Table) OpenUnder(path string) bool {
+	if t == nil || path == "" || len(t.openPaths) == 0 {
+		return false
+	}
+	path = strings.ToLower(pathx.Real(path))
+	i := sort.SearchStrings(t.openPaths, path)
+	if i < len(t.openPaths) && t.openPaths[i] == path {
+		return true
+	}
+	prefix := path + string(filepath.Separator)
+	i = sort.SearchStrings(t.openPaths, prefix)
+	return i < len(t.openPaths) && strings.HasPrefix(t.openPaths[i], prefix)
 }
 
 func Snapshot() *Table {

@@ -836,12 +836,12 @@ func (m *Model) legendLines() []string {
 		}
 	}
 	out = append(out, "", "  "+bold.Render("Safety"))
-	para("    ", badge(item.Safe)+"  rebuildable by its tool; "+bold.Render("s")+" selects these")
+	para("    ", badge(item.Safe)+"  local disposable cache; "+bold.Render("s")+" selects these")
 	para("    ", badge(item.Review)+"  allowed when you pick it: costly to get back, or holds app data")
 	para("    ", badge(item.Protected)+"  shown, never removed: no official command, needs sudo, or the owning app removes it")
 	para("    ", badge(item.Live)+"  in use right now (Xcode, a booted simulator, an agent session)")
 	out = append(out, "")
-	para("  ", "Safe folders, which their tools rebuild (DerivedData, node_modules, target, .venv, build output), are deleted. Review folders, costly to get back, go to the "+trash.Name+" unless --permanent, and a retired worktree always does, with a git rescue bundle of its unpushed work. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune, pnpm store prune")+"), which deletes and frees space now. Live processes are detected before scanning and before acting. Free space is measured, never assumed.")
+	para("  ", "Safe cache folders are deleted. Project environments, dependencies and build outputs require review. Review folders go to the "+trash.Name+" unless --permanent, and a retired worktree always does, with a git rescue bundle of its unpushed work. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune, pnpm store prune")+"), which deletes and frees space now. Live processes are detected before scanning and before acting. Free space is measured, never assumed.")
 	out = append(out, "")
 	para("  ", bold.Render("FREES")+" estimates space released after deletion. Empty the "+trash.Name+" to release items moved there. APFS estimates exclude detected shared blocks. "+cyan.Render("↺")+" marks caches that come back as you work.")
 	out = append(out, "")

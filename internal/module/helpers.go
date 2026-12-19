@@ -12,19 +12,20 @@ import (
 
 // spec describes one item a module offers.
 type spec struct {
-	source   string
-	category item.Category
-	kind     string
-	name     string
-	path     string   // measured when set
-	argv     []string // the official command
-	env      []string
-	level    item.Level
-	explain  string
-	regen    string
-	regrows  bool
-	upTo     bool
-	priority int
+	source              string
+	category            item.Category
+	kind                string
+	name                string
+	path                string   // measured when set
+	argv                []string // the official command
+	env                 []string
+	level               item.Level
+	explain             string
+	regen               string
+	regrows             bool
+	upTo                bool
+	priority            int
+	sharedCompilerCache bool
 }
 
 // build turns a spec into a sized, sealed item. An empty or missing
@@ -73,6 +74,10 @@ func buildMeasured(env *Env, s spec, evidence ...string) (item.Item, Measured, b
 		}
 		evidence = append(evidence, identity(s.path))
 	}
+	protectPath(env, &it, it.Path, m)
+	if it.Level == item.Safe {
+		classify(&it, s.sharedCompilerCache)
+	}
 	it.Evidence = evidence
 	return it, m, true
 }
@@ -86,6 +91,43 @@ func identity(path string) string {
 	}
 	dev, ino := size.Identity(fi)
 	return fmt.Sprintf("%d:%d:%v", dev, ino, fi.Mode().Type())
+}
+
+func protectPath(env *Env, it *item.Item, path string, m Measured) {
+	if m.Repo && it.Kind != "git-worktree" {
+		it.Add("nested_repository", item.Protected, "Contains a Git checkout that may have local changes.")
+	}
+	if m.Unreadable {
+		it.Add("incomplete_scan", item.Protected, "Some contents could not be checked.")
+	}
+	if it.Level.Allowed() && path != "" && env.Procs != nil {
+		if env.Procs.OpenUnder(path) {
+			it.Add("open_files", item.Live, "A process has this directory or a file inside it open.")
+		}
+		if env.Procs.OpenIncomplete {
+			it.Add("incomplete_process_check", item.Protected, "Could not verify open files.")
+		}
+	}
+}
+
+func classify(it *item.Item, sharedCompilerCache bool) {
+	switch it.Kind {
+	case "go-build-cache", "golangci-lint-cache", "gopls-cache", "browser-cache", "desktop-app-cache", "ruff-global-cache", "matplotlib-cache":
+		return
+	case "xcode-derived-data":
+		if sharedCompilerCache {
+			return
+		}
+		it.Add("project_state", item.Review, "Project build products, indexes and logs may still be needed.")
+	case "pnpm-store", "uv-cache":
+		it.Add("unknown_prune_size", item.Review, "The tool decides what to prune. The store size is an upper bound and pruning may free nothing.")
+	case "node_modules", "python-venv", "dart-tool", "flutter-ios-ephemeral", "gradle-project-build", "next":
+		it.Add("project_state", item.Review, "Project files may contain local state or be needed for the next run, even with a lockfile.")
+	case "go-mod-cache", "cocoapods-cache", "npm-cache", "pnpm-meta-cache", "npx-cache", "node-gyp-headers", "dotslash-cache", "firebase-cache", "prisma-cache", "pkg-cache", "pip-cache", "hf-prune":
+		it.Add("download_required", item.Review, "Restoring these downloads can require network access, credentials or a version that is no longer available.")
+	default:
+		it.Add("verify_recovery", item.Review, "Local recovery without losing state has not been verified.")
+	}
 }
 
 func joinNote(a, b string) string {

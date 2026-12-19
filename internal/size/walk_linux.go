@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (w *walker) dirFast(path, rel string, skip bool) {
+func (w *walker) dirFast(path string, skip bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -23,7 +23,7 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 		w.unread.Add(1)
 	}
 	var subdirs []struct {
-		p, r string
+		p    string
 		skip bool
 	}
 	var st unix.Stat_t
@@ -34,17 +34,13 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 		if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			if err == unix.ENOSYS {
 				f.Close()
-				w.dirGeneric(path, rel, skip)
+				w.dirGeneric(path, skip)
 				return
 			}
 			continue
 		}
-		r := name
-		if rel != "" {
-			r = rel + "/" + name
-		}
 		isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
-		entrySkip := skip || (w.opts.SkipNewest != nil && w.opts.SkipNewest(r, isDir))
+		entrySkip := skip || (path == w.root && w.opts.SkipNewestRoot != nil && w.opts.SkipNewestRoot(name))
 		alloc := st.Blocks * 512
 		if isDir {
 			if uint64(st.Dev) != w.dev && st.Dev != 0 {
@@ -52,9 +48,9 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 			}
 			w.alloc.Add(alloc)
 			subdirs = append(subdirs, struct {
-				p, r string
+				p    string
 				skip bool
-			}{filepath.Join(path, name), r, entrySkip})
+			}{filepath.Join(path, name), entrySkip})
 			continue
 		}
 		nlink := uint64(st.Nlink)
@@ -91,12 +87,12 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 		select {
 		case w.sem <- struct{}{}:
 			w.wg.Add(1)
-			go func(p, r string, sk bool) {
+			go func(p string, sk bool) {
 				defer func() { <-w.sem; w.wg.Done() }()
-				w.dirFast(p, r, sk)
-			}(sd.p, sd.r, sd.skip)
+				w.dirFast(p, sk)
+			}(sd.p, sd.skip)
 		default:
-			w.dirFast(sd.p, sd.r, sd.skip)
+			w.dirFast(sd.p, sd.skip)
 		}
 	}
 }

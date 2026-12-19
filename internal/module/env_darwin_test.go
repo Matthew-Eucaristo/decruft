@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/Matthew-Eucaristo/decruft/internal/item"
 )
 
 func TestMeasureBuildExcludesAPFSClone(t *testing.T) {
@@ -23,5 +25,23 @@ func TestMeasureBuildExcludesAPFSClone(t *testing.T) {
 	got := measure(build)
 	if got.Bytes < 1<<20 || got.Frees < 0 || got.Frees >= got.Bytes {
 		t.Fatalf("expected shared blocks in build: %+v", got)
+	}
+}
+
+func TestOpenFileBlocksIdleCache(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "held open"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("x"); err != nil {
+		t.Fatal(err)
+	}
+	env := System()
+	env.RefreshProcs()
+	it, ok := build(env, spec{kind: "desktop-app-cache", path: dir})
+	if !ok || it.Level != item.Live || !it.Has("open_files") || it.Selectable() {
+		t.Fatalf("%+v", it)
 	}
 }

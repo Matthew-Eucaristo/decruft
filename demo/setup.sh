@@ -47,7 +47,7 @@ DEV="$H/Library/Developer"
 blob "$DEV/Xcode/DerivedData/ShopApp-bqzdlxkfmcvnwhatyrpeoiusgjxa/Build" 340
 blob "$DEV/Xcode/DerivedData/WeatherKit-dkfjqpwoeirutyalskdjfhgzmxnc/Index.noindex" 150
 age "$DEV/Xcode/DerivedData/WeatherKit-dkfjqpwoeirutyalskdjfhgzmxnc" 120
-blob "$DEV/Xcode/DerivedData/ModuleCache.noindex" 90
+blob "$DEV/Xcode/DerivedData/ModuleCache.noindex" 90 Foundation.pcm
 blob "$DEV/Xcode/iOS DeviceSupport/iPhone15,2 17.5 (21F79)/Symbols" 180
 blob "$DEV/Xcode/Archives/2026-03-02/ShopApp.xcarchive" 60
 SIM_OLD=6E3F0D1A-1111-4C5B-9A0B-0D5E7F1A2B3C

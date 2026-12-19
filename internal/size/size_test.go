@@ -41,7 +41,7 @@ func TestNewestSkipsAndRepo(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "dep", "index.js"), []byte("x"), 0o644)
 	os.Chtimes(filepath.Join(root, "dep", "index.js"), old, old)
 	os.WriteFile(filepath.Join(root, ".cache", "c"), []byte("x"), 0o644)
-	r := Measure(root, Options{SkipNewest: func(rel string, _ bool) bool { return rel == ".cache" }})
+	r := Measure(root, Options{SkipNewestRoot: func(rel string) bool { return rel == ".cache" }})
 	if !r.Repo {
 		t.Error("nested .git not reported")
 	}
@@ -63,5 +63,31 @@ func TestSymlinksNotFollowed(t *testing.T) {
 	os.Symlink(outside, filepath.Join(tree, "link"))
 	if r := Measure(tree, Options{}); r.Size.Allocated > 512*1024 {
 		t.Errorf("followed a symlink: %+v", r.Size)
+	}
+}
+
+func TestNewestRootExclusionStillSizesAndChecksDependencies(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{".cache", "pkg/.cache"} {
+		dir := filepath.Join(root, rel, "deep")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(dir, "entry")
+		if err := os.WriteFile(name, []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if rel != ".cache" {
+			ts := time.Unix(1680000000, 0)
+			if err := os.Chtimes(name, ts, ts); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, n := range []int{1, 4} {
+		got := Measure(root, Options{Workers: n, CheckClones: true, SkipNewestRoot: func(name string) bool { return name == ".cache" }})
+		if got.Newest.Unix() != 1680000000 || got.Size.Files != 2 || got.Unreadable != 0 {
+			t.Fatalf("workers %d: %+v", n, got)
+		}
 	}
 }

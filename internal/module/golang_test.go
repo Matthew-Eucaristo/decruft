@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,13 +46,17 @@ func TestGoCachesMarkedLiveWhileGoRuns(t *testing.T) {
 		}
 	}
 
-	// Idle: both caches are Safe and Auto-selectable.
+	mkdir(t, gocache, "ab")
 	idle := Go().Scan(context.Background(), makeEnv(nil))
 	if len(idle.Items) != 2 {
 		t.Fatalf("expected 2 Go items, got %d", len(idle.Items))
 	}
 	for _, it := range idle.Items {
-		if it.Level != item.Safe || !it.Auto() {
+		want := item.Review
+		if it.Kind == "go-build-cache" {
+			want = item.Safe
+		}
+		if it.Level != want || it.Auto() != (want == item.Safe) {
 			t.Fatalf("idle %s: level=%s auto=%v", it.Name, it.Level, it.Auto())
 		}
 	}
@@ -68,8 +73,33 @@ func TestGoCachesMarkedLiveWhileGoRuns(t *testing.T) {
 		if it.Level != item.Live || it.Selectable() || it.Auto() {
 			t.Fatalf("busy %s: level=%s selectable=%v auto=%v", it.Name, it.Level, it.Selectable(), it.Auto())
 		}
-		if !it.Has("go_running") || !strings.Contains(it.Reasons[0].Detail, "36221") {
+		if !it.Has("go_running") || !strings.Contains(it.Reasons[len(it.Reasons)-1].Detail, "36221") {
 			t.Fatalf("missing live process detail: %+v", it.Reasons)
 		}
+	}
+}
+
+func TestGoBuildCacheOnlyCountsCleanTargets(t *testing.T) {
+	env := fakeEnv(t, nil)
+	root := mkdir(t, env.Home, "go-build")
+	env.LookPath = func(name string) (string, error) {
+		if name == "go" {
+			return "/bin/go", nil
+		}
+		return "", os.ErrNotExist
+	}
+	env.Output = func(context.Context, []string, ...string) ([]byte, error) {
+		return json.Marshal(map[string]string{"GOCACHE": root})
+	}
+	for _, name := range []string{"README", "trim.txt", "fuzz", "zz", "012"} {
+		mkdir(t, root, name)
+	}
+	if got := scanGo(context.Background(), env); len(got.Items) != 0 {
+		t.Fatal(got)
+	}
+	mkdir(t, root, "ab")
+	mustWriteFile(t, filepath.Join(root, "log.txt"), "log")
+	if got := scanGo(context.Background(), env); len(got.Items) != 1 || got.Items[0].Frees != 8192 {
+		t.Fatal(got)
 	}
 }

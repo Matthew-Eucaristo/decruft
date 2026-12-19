@@ -39,8 +39,8 @@ func TestDarwinBulkMatchesGenericIncludingClonesAndHardlinks(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(tree, ".cache", "fresh"), []byte("x"), 0o644)
 
 	opts := Options{
-		SkipNewest:  func(rel string, _ bool) bool { return rel == ".cache" },
-		CheckClones: true,
+		SkipNewestRoot: func(rel string) bool { return rel == ".cache" },
+		CheckClones:    true,
 	}
 	fast := Measure(tree, opts)
 
@@ -53,7 +53,7 @@ func TestDarwinBulkMatchesGenericIncludingClonesAndHardlinks(t *testing.T) {
 	n, id, _ := diskUsage(fi)
 	w.dev = id.dev
 	w.alloc.Add(n)
-	w.dirGeneric(tree, "", false)
+	w.dirGeneric(tree, false)
 	w.wg.Wait()
 	for _, l := range w.links {
 		if l.seen < l.nlink {

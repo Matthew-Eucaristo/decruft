@@ -49,7 +49,7 @@ func scanXcode(ctx context.Context, env *Env) Result {
 		}
 		it, ok := build(env, spec{
 			source: "xcode", category: item.Xcode, kind: "xcode-derived-data", name: "DerivedData · " + name, path: d,
-			explain: explain, regen: "the next build in Xcode (slower once, re-indexes)", regrows: shared,
+			explain: explain, regen: "the next build in Xcode (slower once, re-indexes)", regrows: shared, sharedCompilerCache: shared,
 		})
 		if !ok {
 			continue
@@ -67,6 +67,9 @@ func scanXcode(ctx context.Context, env *Env) Result {
 			}
 		}
 		protectSwiftCheckouts(&it, filepath.Join(d, "SourcePackages"))
+		if shared && it.Level == item.Safe {
+			checkCompilerCache(&it)
+		}
 		live(&it)
 		projects = append(projects, it)
 	}
@@ -237,6 +240,41 @@ func protectSwiftCheckouts(it *item.Item, root string) {
 	}
 }
 
+func checkCompilerCache(it *item.Item) {
+	base := filepath.Base(it.Path)
+	err := filepath.WalkDir(it.Path, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if entry.Type().IsRegular() {
+			name := entry.Name()
+			switch base {
+			case "ModuleCache.noindex", "SDKExplicitPrecompiledModules":
+				if name == "modules.timestamp" || name == "Session.modulevalidation" || strings.HasSuffix(name, ".pcm") || strings.HasSuffix(name, ".swiftmodule") {
+					return nil
+				}
+			case "SDKStatCaches.noindex":
+				if strings.HasSuffix(name, ".sdkstatcache") {
+					return nil
+				}
+			case "CompilationCache.noindex":
+				switch strings.TrimSuffix(name, ".shared") {
+				case "index.v1", "data.v1", "actions.v1", "lock":
+					return nil
+				}
+			}
+		}
+		it.Add("unexpected_content", item.Review, "This shared compiler cache contains an unrecognized file or link.")
+		return fs.SkipAll
+	})
+	if err != nil {
+		it.Add("incomplete_scan", item.Protected, "Could not verify compiler cache contents.")
+	}
+}
+
 // derivedShared are DerivedData's folders that every project shares.
 var derivedShared = map[string][2]string{
 	"ModuleCache.noindex":           {"Module cache", "Precompiled Clang and Swift modules shared by every project."},
@@ -380,6 +418,18 @@ func scanSimulators(ctx context.Context, env *Env, xcrun string) ([]item.Item, [
 			explain: "Simulator devices whose runtime is no longer installed. They cannot boot.",
 		}, fmt.Sprint(len(unavailable)))
 		it.Bytes, it.Frees = bytes, bytes
+		for _, d := range unavailable {
+			dir := filepath.Dir(d.DataPath)
+			if !filepath.IsAbs(d.DataPath) || d.UDID == "" {
+				it.Add("missing_device", item.Protected, "Cannot verify an unavailable simulator.")
+				break
+			}
+			protectPath(env, &it, dir, Measured{})
+			if d.State != "Shutdown" {
+				it.Add("device_busy", item.Live, "An unavailable simulator is not shut down.")
+			}
+			it.Evidence = append(it.Evidence, d.UDID, dir, identity(dir))
+		}
 		items = append(items, it)
 	}
 
@@ -446,9 +496,15 @@ func simItem(env *Env, xcrun, runtimeID string, d simDevice) item.Item {
 		explain: "A simulator device: its installed apps, their data and settings.",
 		regen:   "Xcode › Window › Devices and Simulators › +, then reinstall your app",
 	}, d.State)
+	if !filepath.IsAbs(d.DataPath) || d.UDID == "" {
+		it.Add("missing_device", item.Protected, "Cannot verify this simulator.")
+		return it
+	}
 	it.Path = dir
 	it.Bytes, it.Frees = max(d.DataPathSize, 0), -1
-	if m := env.Measure(dir); !m.Missing {
+	m := env.Measure(dir)
+	protectPath(env, &it, dir, m)
+	if !m.Missing {
 		it.Bytes, it.Frees = m.Bytes, m.Frees
 	}
 	if t, err := time.Parse(time.RFC3339, d.LastUsedAt); err == nil {

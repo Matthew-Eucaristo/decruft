@@ -32,7 +32,7 @@ func TestDesktopBrowsersLiveVsIdle(t *testing.T) {
 	for _, name := range []string{"Chrome browser cache", "Arc browser cache", "Firefox cache · abc.default-release"} {
 		it, ok := byName[name]
 		if !ok || it.Level != item.Safe || it.Category != item.System {
-			t.Fatalf("idle %s: want safe/system, got %+v", name, it)
+			t.Fatalf("idle %s: want review/system, got %+v", name, it)
 		}
 	}
 	for _, it := range res.Items {
@@ -111,8 +111,8 @@ func TestDesktopBrowsersLinuxAndWindows(t *testing.T) {
 	if wByName["Microsoft Edge browser cache"].Level != item.Safe {
 		t.Fatalf("windows idle edge should be safe: %+v", wByName["Microsoft Edge browser cache"])
 	}
-	if wByName["Updater cache · foo-updater"].Level != item.Safe {
-		t.Fatalf("windows updater cache should be safe: %+v", wByName["Updater cache · foo-updater"])
+	if wByName["Updater cache · foo-updater"].Level != item.Review {
+		t.Fatalf("windows updater cache should require review: %+v", wByName["Updater cache · foo-updater"])
 	}
 }
 
@@ -134,8 +134,8 @@ func TestDesktopAndroidStudioOldVsLatest(t *testing.T) {
 	}
 	for _, old := range []string{"Android Studio cache · AndroidStudio2024.2", "Android Studio cache · AndroidStudio2024.10"} {
 		it := byName[old]
-		if it.Level != item.Safe || it.Category != item.Android {
-			t.Fatalf("old %s: want safe/android, got %+v", old, it)
+		if it.Level != item.Review || it.Category != item.Android {
+			t.Fatalf("old %s: want review/android, got %+v", old, it)
 		}
 	}
 	latest := byName["Android Studio cache · AndroidStudio2025.1"]
@@ -192,14 +192,14 @@ func TestDesktopAppCachesUpdaterLogsAndAppleCaches(t *testing.T) {
 	if byName["Obsidian · GPU shader cache"].Level != item.Safe || byName["Obsidian · GPU shader cache"].Category != item.System {
 		t.Fatalf("idle Obsidian GPUCache should be safe/system: %+v", byName["Obsidian · GPU shader cache"])
 	}
-	if byName["Updater cache · slack-updater"].Level != item.Safe || byName["Updater cache · com.cursor.ShipIt"].Level != item.Safe {
-		t.Fatalf("updater caches should be safe: %+v", byName)
+	if byName["Updater cache · slack-updater"].Level != item.Review || byName["Updater cache · com.cursor.ShipIt"].Level != item.Review {
+		t.Fatalf("updater caches should require review: %+v", byName)
 	}
-	if byName["App Store Transporter cache"].Level != item.Safe || byName["App Store Transporter cache"].Category != item.Xcode {
-		t.Fatalf("itmstransporter should be safe/xcode: %+v", byName["App Store Transporter cache"])
+	if byName["App Store Transporter cache"].Level != item.Review || byName["App Store Transporter cache"].Category != item.Xcode {
+		t.Fatalf("itmstransporter should require review/xcode: %+v", byName["App Store Transporter cache"])
 	}
-	if byName["Apple Maps GeoServices cache"].Level != item.Safe || byName["Apple Maps GeoServices cache"].Category != item.System {
-		t.Fatalf("GeoServices should be safe/system: %+v", byName["Apple Maps GeoServices cache"])
+	if byName["Apple Maps GeoServices cache"].Level != item.Review || byName["Apple Maps GeoServices cache"].Category != item.System {
+		t.Fatalf("GeoServices should require review/system: %+v", byName["Apple Maps GeoServices cache"])
 	}
 	if it := byName["Diagnostic reports logs"]; it.Level != item.Review || it.Auto() {
 		t.Fatalf("DiagnosticReports require review: %+v", byName["Diagnostic reports logs"])
@@ -278,8 +278,8 @@ func TestPolyglotArduino15StagingVsPackages(t *testing.T) {
 			for _, it := range res.Items {
 				byKind[it.Kind] = it
 			}
-			if got := byKind["arduino15-staging"]; got.Level != item.Safe || got.Category != item.Packages {
-				t.Fatalf("staging: want safe/packages, got %+v", got)
+			if got := byKind["arduino15-staging"]; got.Level != item.Review || got.Category != item.Packages {
+				t.Fatalf("staging: want review/packages, got %+v", got)
 			}
 			if got := byKind["arduino15-packages"]; got.Level != item.Review || got.Category != item.Packages {
 				t.Fatalf("packages: want review/packages, got %+v", got)
@@ -324,7 +324,7 @@ func TestNodeSupersededPnpmStoreVersions(t *testing.T) {
 		t.Fatalf("want exactly 1 superseded old pnpm store (v3), got %+v", byKind["pnpm-old-store"])
 	}
 	old := byKind["pnpm-old-store"][0]
-	if old.Path != v3 || old.Level != item.Safe || old.Action.Kind != item.Folder || !strings.Contains(old.Explain, "superseded") {
+	if old.Path != v3 || old.Level != item.Review || old.Action.Kind != item.Folder || !strings.Contains(old.Explain, "superseded") {
 		t.Fatalf("unexpected old pnpm store item: %+v", old)
 	}
 }

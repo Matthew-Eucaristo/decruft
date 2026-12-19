@@ -59,6 +59,7 @@ func scanFlutter(ctx context.Context, env *Env) Result {
 							it.Add("unverified_output", item.Protected, "could not inspect "+rel)
 							break
 						}
+						it.Evidence = append(it.Evidence, "export:"+rel)
 						it.Add("release_output", item.Review, "may contain an exported app, archive or release symbols in "+rel)
 						break
 					}

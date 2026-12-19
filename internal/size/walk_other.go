@@ -2,6 +2,6 @@
 
 package size
 
-func (w *walker) dirFast(path, rel string, skip bool) {
-	w.dirGeneric(path, rel, skip)
+func (w *walker) dirFast(path string, skip bool) {
+	w.dirGeneric(path, skip)
 }

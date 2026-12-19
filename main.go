@@ -56,6 +56,9 @@ type exitError struct{ code int }
 func (e exitError) Error() string { return fmt.Sprintf("exit %d", e.code) }
 
 func main() {
+	if _, set := os.LookupEnv("GOGC"); !set {
+		debug.SetGCPercent(35)
+	}
 	err := run(os.Args[1:], os.Stdout, os.Stderr)
 	var ee exitError
 	switch {

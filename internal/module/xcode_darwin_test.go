@@ -31,7 +31,7 @@ func TestSimulators(t *testing.T) {
 	for _, it := range r.Items {
 		byName[it.Name] = it
 	}
-	if u := byName["Unavailable simulators (1)"]; u.Level != item.Safe || strings.Join(u.Action.Argv, " ") != "/bin/xcrun simctl delete unavailable" || u.Bytes != 100 {
+	if u := byName["Unavailable simulators (1)"]; u.Level != item.Review || strings.Join(u.Action.Argv, " ") != "/bin/xcrun simctl delete unavailable" || u.Bytes != 100 {
 		t.Fatalf("%+v", u)
 	}
 	if d := byName["Simulator · iPhone (iOS 27.0)"]; d.Level != item.Review || d.Action.Argv[3] != "A" {
@@ -53,7 +53,7 @@ func TestDerivedDataIsLiveWhileXcodeRuns(t *testing.T) {
 	env := fakeEnv(t, nil)
 	mkdir(t, env.Home, "Library", "Developer", "Xcode", "DerivedData", "Shop-abcdefghijklmnopqrstuvwxyz")
 	r := scanXcode(context.Background(), env)
-	if len(r.Items) != 1 || r.Items[0].Name != "DerivedData · Shop" || r.Items[0].Level != item.Safe || r.Items[0].Action.Kind != item.Folder {
+	if len(r.Items) != 1 || r.Items[0].Name != "DerivedData · Shop" || r.Items[0].Level != item.Review || r.Items[0].Action.Kind != item.Folder {
 		t.Fatalf("%+v", r.Items)
 	}
 	env.Running = func(n string) bool { return n == "Xcode" }
@@ -128,5 +128,36 @@ func TestSwiftBuildProtectsCheckouts(t *testing.T) {
 	items := scanXcode(ctx, env).Items
 	if len(items) != 1 || items[0].Selectable() || !items[0].Has("package_checkouts") {
 		t.Fatal(items)
+	}
+}
+
+func TestSharedCacheRechecksContents(t *testing.T) {
+	env := fakeEnv(t, nil)
+	dir := mkdir(t, env.Home, "Library", "Developer", "Xcode", "DerivedData", "ModuleCache.noindex")
+	mustWriteFile(t, filepath.Join(dir, "Foundation.pcm"), "compiled")
+	before := scanXcode(context.Background(), env).Items[0]
+	before.Seal()
+	if !before.Auto() {
+		t.Fatal(before)
+	}
+	env.CheckPath = dir
+	mustWriteFile(t, filepath.Join(dir, "release.ipa"), "export")
+	after := scanXcode(context.Background(), env).Items[0]
+	after.Seal()
+	if after.Auto() || !after.Has("unexpected_content") || before.Fingerprint == after.Fingerprint {
+		t.Fatal(after)
+	}
+}
+
+func TestSimulatorPathProtection(t *testing.T) {
+	env := fakeEnv(t, nil)
+	env.Measure = func(string) Measured { return Measured{Bytes: 9, Unreadable: true} }
+	d := simDevice{State: "Shutdown", UDID: "test", DataPath: "/x/test/data"}
+	if it := simItem(env, "xcrun", "runtime", d); it.Selectable() || !it.Has("incomplete_scan") {
+		t.Fatal(it)
+	}
+	d.DataPath = ""
+	if it := simItem(env, "xcrun", "runtime", d); it.Selectable() || !it.Has("missing_device") {
+		t.Fatal(it)
 	}
 }
