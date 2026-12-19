@@ -24,7 +24,7 @@ const (
 	attrFileAllocSize    = 0x00000004
 	vtypeReg             = 1
 	vtypeDir             = 2
-	bulkBufSize          = 64 * 1024
+	bulkBufSize          = 8 * 1024
 )
 
 var bulkBufPool = sync.Pool{
@@ -35,7 +35,7 @@ var bulkBufPool = sync.Pool{
 }
 
 func (w *walker) dirFast(path, rel string, skip bool) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			w.unread.Add(1)
@@ -59,6 +59,7 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 	buf := *bp
 	defer bulkBufPool.Put(bp)
 
+	started := false
 	for {
 		n, _, errno := unix.Syscall6(
 			sysGetattrlistbulk,
@@ -73,18 +74,28 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 			if errno == unix.EINTR {
 				continue
 			}
-			w.dirGeneric(path, rel, skip)
+			if started {
+				w.unread.Add(1)
+			} else {
+				w.dirGeneric(path, rel, skip)
+			}
 			return
 		}
 		count := int(n)
 		if count == 0 {
 			return
 		}
+		started = true
 		off := 0
-		for i := 0; i < count && off+4 <= len(buf); i++ {
+		for i := 0; i < count; i++ {
+			if off+4 > len(buf) {
+				w.unread.Add(1)
+				return
+			}
 			entryLen := int(binary.LittleEndian.Uint32(buf[off : off+4]))
-			if entryLen <= 0 || off+entryLen > len(buf) {
-				break
+			if entryLen < 24 || off+entryLen > len(buf) {
+				w.unread.Add(1)
+				return
 			}
 			w.parseBulkEntry(path, rel, skip, buf[off:off+entryLen])
 			off += entryLen
@@ -101,7 +112,7 @@ func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
 	retFork := binary.LittleEndian.Uint32(rec[20:24])
 	pos := 24
 
-	var name string
+	var name []byte
 	if retCommon&attrCmnName != 0 {
 		if pos+8 > len(rec) {
 			return
@@ -117,10 +128,10 @@ func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
 		if len(nb) > 0 && nb[len(nb)-1] == 0 {
 			nb = nb[:len(nb)-1]
 		}
-		name = string(nb)
+		name = nb
 		pos += 8
 	}
-	if name == "" || name == "." || name == ".." {
+	if len(name) == 0 || string(name) == "." || string(name) == ".." {
 		return
 	}
 
@@ -164,21 +175,25 @@ func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
 		hasPriv = true
 	}
 
-	if name == ".git" {
+	if string(name) == ".git" {
 		w.repo.Store(true)
 	}
-	r := name
-	if rel != "" {
-		r = rel + "/" + name
-	}
 	isDir := objType == vtypeDir
-	entrySkip := skip || (w.opts.SkipNewest != nil && w.opts.SkipNewest(r, isDir))
+	var r string
+	entrySkip := skip
+	if !skip && w.opts.SkipNewest != nil {
+		r = string(name)
+		if rel != "" {
+			r = rel + "/" + r
+		}
+		entrySkip = w.opts.SkipNewest(r, isDir)
+	}
 
 	if isDir {
 		if dev != w.dev && dev != 0 {
 			return
 		}
-		p := filepath.Join(parentPath, name)
+		p := filepath.Join(parentPath, string(name))
 		select {
 		case w.sem <- struct{}{}:
 			w.wg.Add(1)
@@ -201,8 +216,7 @@ func (w *walker) parseBulkEntry(parentPath, rel string, skip bool, rec []byte) {
 			w.mu.Unlock()
 			return
 		}
-		w.links[id] = &link{nlink: nlink, seen: 1}
-		w.linkLen[id] = alloc
+		w.links[id] = &link{nlink: nlink, seen: 1, bytes: alloc}
 		w.mu.Unlock()
 	}
 	w.alloc.Add(alloc)

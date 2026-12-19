@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -103,6 +104,9 @@ func TestHomebrew(t *testing.T) {
 	mkdir(t, cellar, "python@3.12")
 	inner := env.Output
 	env.Output = func(ctx context.Context, e []string, argv ...string) ([]byte, error) {
+		if len(argv) > 1 && argv[1] == "cleanup" && !slices.Contains(e, "HOMEBREW_NO_AUTOREMOVE=1") {
+			t.Fatal("cleanup preview includes autoremove")
+		}
 		if strings.HasSuffix(strings.Join(argv, " "), "--cellar") {
 			return []byte(cellar + "\n"), nil
 		}
@@ -113,6 +117,11 @@ func TestHomebrew(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	auto, clean := r.Items[0], r.Items[1]
+	env.CheckKind = "brew-cleanup"
+	checked := scanHomebrew(context.Background(), env)
+	if len(checked.Items) != 1 || !slices.Contains(clean.Action.Env, "HOMEBREW_NO_AUTOREMOVE=1") || !slices.Equal(clean.Action.Env, checked.Items[0].Action.Env) {
+		t.Fatal("cleanup could uninstall dependencies")
+	}
 	if auto.Level != item.Review || auto.Bytes != 8192 || auto.Priority >= clean.Priority || !strings.Contains(auto.Explain, "python@3.12") {
 		t.Fatalf("autoremove %+v", auto)
 	}
@@ -194,7 +203,7 @@ func TestHomebrewAutoremoveKeepsCommandsOnPath(t *testing.T) {
 	if it.Level != item.Protected || !it.Has("provides_commands") || it.Action.Kind != item.Manual {
 		t.Fatalf("autoremove offered although bun is on PATH: %+v", it)
 	}
-	if got := strings.Join(it.Action.Argv, " "); got != "/bin/brew uninstall icu4c@76" {
+	if got := it.Action.CommandLine(); got != "HOMEBREW_NO_AUTOREMOVE=1 /bin/brew uninstall icu4c@76" {
 		t.Errorf("manual command %q, want the library only", got)
 	}
 	if !strings.Contains(it.Reasons[len(it.Reasons)-1].Detail, "bun (bun, bunx)") {
@@ -662,5 +671,36 @@ func TestPacmanCacheAndOrphansAreShownWithTheirCommands(t *testing.T) {
 	answers["paccache -d --nocolor"] = "something else\n"
 	if r := scanLinux(context.Background(), env); len(r.Items) != 1 || !r.Items[0].UpTo || r.Items[0].Bytes != 4096 {
 		t.Fatalf("unreadable dry run: measured, as a ceiling: %+v", r.Items)
+	}
+}
+
+func TestWorktreeRecheckRejectsNewChanges(t *testing.T) {
+	env := fakeEnv(t, nil)
+	main := mkdir(t, env.Home, "main")
+	wt := filepath.Join(env.Home, "worktree")
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	git(main, "init", "-q")
+	git(main, "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "--no-gpg-sign", "--allow-empty", "-m", "initial")
+	git(main, "worktree", "add", "--detach", wt)
+	ctx := context.Background()
+	clean := workspace.InspectWorktree(ctx, wt)
+	if clean == nil {
+		t.Fatal("missing worktree")
+	}
+	env.Workspace = &workspace.Index{Worktrees: []*workspace.Worktree{clean}}
+	env.CheckPath = wt
+	if items := scanWorktrees(ctx, env).Items; len(items) != 1 || !items[0].Selectable() {
+		t.Fatal(items)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "unsaved.txt"), []byte("important"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if items := scanWorktrees(ctx, env).Items; len(items) != 1 || items[0].Selectable() {
+		t.Fatal(items)
 	}
 }

@@ -67,11 +67,14 @@ func TestVisibleDropsEmpty(t *testing.T) {
 
 func TestCollectSurvivesAPanickingModule(t *testing.T) {
 	bad := module.Module{ID: "bad", Name: "Bad", Scan: func(context.Context, *module.Env) module.Result { panic("boom") }}
-	good := module.Module{ID: "good", Scan: func(context.Context, *module.Env) module.Result {
+	good := module.Module{ID: "good", Independent: true, Scan: func(context.Context, *module.Env) module.Result {
 		return module.Result{Items: []item.Item{{ID: "g", Bytes: 1, Level: item.Safe}}}
 	}}
 	s := &Scanner{Env: &module.Env{}, Modules: []module.Module{bad, good}}
-	_, items, warns, _ := s.Collect(context.Background())
+	sources, items, warns, _ := s.Collect(context.Background())
+	if sources[0].Status != Failed || sources[0].Error == "" || sources[1].Status != Done {
+		t.Fatalf("unexpected scan status: %+v", sources)
+	}
 	if len(items) != 1 || len(warns) != 1 || items[0].Fingerprint == "" {
 		t.Fatalf("items %+v warns %v", items, warns)
 	}

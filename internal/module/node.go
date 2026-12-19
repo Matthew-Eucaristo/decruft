@@ -270,6 +270,18 @@ func scanNode(ctx context.Context, env *Env) Result {
 	now := env.Clock()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	if env.CheckKind == "" || nodeGlobalKinds[env.CheckKind] {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			its := scanNodeGlobals(ctx, env)
+			if len(its) > 0 {
+				mu.Lock()
+				r.Items = append(r.Items, its...)
+				mu.Unlock()
+			}
+		}()
+	}
 	if env.Workspace != nil && (env.CheckKind == "" || !nodeGlobalKinds[env.CheckKind]) {
 		sem := make(chan struct{}, 6)
 		for _, p := range env.Workspace.Projects {
@@ -288,18 +300,6 @@ func scanNode(ctx context.Context, env *Env) Result {
 				}
 			}(p)
 		}
-	}
-	if env.CheckKind == "" || nodeGlobalKinds[env.CheckKind] {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			its := scanNodeGlobals(ctx, env)
-			if len(its) > 0 {
-				mu.Lock()
-				r.Items = append(r.Items, its...)
-				mu.Unlock()
-			}
-		}()
 	}
 	wg.Wait()
 	return r

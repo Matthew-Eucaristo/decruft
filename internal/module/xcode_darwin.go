@@ -163,7 +163,7 @@ func scanXcode(ctx context.Context, env *Env) Result {
 		}
 		if it, ok := build(env, spec{
 			source: "xcode", category: item.Xcode, kind: "cocoapods-cache", name: "CocoaPods cache", path: dir,
-			argv: []string{pod, "cache", "clean", "--all"}, env: Quiet,
+			argv:    []string{pod, "cache", "clean", "--all"},
 			explain: "Downloaded pod sources CocoaPods copies into projects.",
 			regen:   "pod install (network)", regrows: true,
 		}); ok {

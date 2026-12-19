@@ -186,7 +186,7 @@ func measure(path string) Measured {
 	if _, err := os.Lstat(path); err != nil {
 		return Measured{Bytes: 0, Frees: 0, Missing: errors.Is(err, os.ErrNotExist)}
 	}
-	opts := size.Options{CheckClones: mayHaveAPFSClones(path)}
+	opts := size.Options{CheckClones: runtime.GOOS == "darwin"}
 	if filepath.Base(path) == "node_modules" {
 		opts.SkipNewest = func(rel string, _ bool) bool {
 			return rel == ".cache" || rel == ".vite" || strings.HasPrefix(rel, ".cache/") || strings.HasPrefix(rel, ".vite/")
@@ -196,23 +196,12 @@ func measure(path string) Measured {
 	return Measured{Bytes: r.Size.Allocated, Frees: r.Size.Exclusive(), Newest: r.Newest, Unreadable: r.Unreadable > 0}
 }
 
-func mayHaveAPFSClones(path string) bool {
-	if runtime.GOOS != "darwin" {
-		return false
-	}
-	base := filepath.Base(path)
-	if base == "node_modules" {
-		return true
-	}
-	low := strings.ToLower(filepath.ToSlash(path))
-	return strings.Contains(low, "worktree") || strings.Contains(low, "/pnpm/") || strings.Contains(low, "/.bun/")
-}
-
 // Module is one built-in area.
 type Module struct {
-	ID   string
-	Name string
-	Scan func(ctx context.Context, env *Env) Result
+	Independent bool
+	ID          string
+	Name        string
+	Scan        func(ctx context.Context, env *Env) Result
 }
 
 // Result is what a module found.

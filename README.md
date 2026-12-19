@@ -4,7 +4,7 @@
 
 decruft is a cross-platform storage analyzer and adaptive cleaner for programmers on **macOS, Linux, and Windows**. One single zero-dependency Go binary performs a single fast workspace & live-process scan to differentiate what is actively in use, what is pinned by your projects, and what is genuinely orphaned or rebuildable across every major language, framework, SDK, cache, container runtime, IDE, and git worktree.
 
-![decruft scanning a synthetic developer machine: the storage bar by category, the Xcode list with safety labels and the exact command per item, a treemap, then every safe item cleaned, the bars springing to their new sizes and a receipt with free space measured before and after](demo/demo.gif)
+![decruft scanning a synthetic developer machine: the storage bar by category, the Xcode list with safety labels and the exact command per item, a treemap, then safe items with positive estimates cleaned, the bars springing to their new sizes and a receipt with free space measured before and after](demo/demo.gif)
 
 **Website:** [matthew-eucaristo.github.io/decruft](https://matthew-eucaristo.github.io/decruft/)
 
@@ -31,7 +31,7 @@ decruft                  # interactive TUI
 decruft --dry-run        # interactive, but nothing changes
 decruft --list           # plain table, read-only (default when not a terminal)
 decruft --json           # machine-readable, read-only; home paths written as ~/…
-decruft --yes            # headless: clean every safe item (never review or live items)
+decruft --yes            # headless: clean safe items with positive estimates (never review or live items)
 decruft --permanent      # also delete review folders instead of moving to Trash (worktrees still go to Trash)
 decruft ~/work ~/side    # explicit project roots (default: ~/dev or common dev folders)
 ```
@@ -53,6 +53,10 @@ decruft ~/work ~/side    # explicit project roots (default: ~/dev or common dev 
 - **AI Agents**: Claude Code, Claude desktop app, Codex, Gemini CLI, Copilot CLI, opencode, Kilo, Continue, Windsurf, Devin CLI & Desktop, Cline, Roo Code, Kilo Code (shown only, never removed).
 
 ## Safety model
+
+On macOS, decruft checks every measured folder for APFS blocks shared with clones or snapshots. The estimate can be conservative when several selected files share blocks. The selection summary separates immediate savings from space released after emptying the Trash.
+
+Homebrew cleanup runs with `HOMEBREW_NO_AUTOREMOVE=1`. Removing unused dependencies requires a separate review. The JSON field `action.env` lists command-specific environment settings when present.
 
 - **Live means hands off.** Active compilers, package managers, daemons, IDEs, emulators, loaded Ollama models, and running project processes mark items `live` — both at scan time and re-verified right before acting.
 - **Used vs unused by evidence.** One workspace walk indexes every project's manifests, lockfiles, git status/tracking/recency, and pinned versions so shared caches and toolchains tell you *which* projects use them and which are orphaned.

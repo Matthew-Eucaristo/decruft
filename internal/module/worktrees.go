@@ -17,7 +17,7 @@ func Worktrees() Module {
 	return Module{ID: "worktrees", Name: "Git worktrees", Scan: scanWorktrees}
 }
 
-func scanWorktrees(_ context.Context, env *Env) Result {
+func scanWorktrees(ctx context.Context, env *Env) Result {
 	var r Result
 	if env.Workspace == nil {
 		return r
@@ -26,10 +26,15 @@ func scanWorktrees(_ context.Context, env *Env) Result {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 6)
-	for _, wt := range env.Workspace.Worktrees {
-		if env.CheckPath != "" && wt.Path != env.CheckPath {
-			continue
+	trees := env.Workspace.Worktrees
+	if env.CheckPath != "" {
+		wt := workspace.InspectWorktree(ctx, env.CheckPath)
+		if wt == nil {
+			return r
 		}
+		trees = []*workspace.Worktree{wt}
+	}
+	for _, wt := range trees {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(wt *workspace.Worktree) {

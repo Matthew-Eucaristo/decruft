@@ -31,27 +31,9 @@ const (
 	Permanent
 )
 
-type Class int
-
-const (
-	Rebuilds Class = iota
-	Costly
-	Retired
-)
-
-func ClassOf(it *item.Item) Class {
-	switch {
-	case it.Action.Kind == item.Retire:
-		return Retired
-	case it.Level != item.Safe:
-		return Costly
-	}
-	return Rebuilds
+func (m Mode) ToTrash(it *item.Item) bool {
+	return it.Action.Kind == item.Retire || (it.Action.Kind == item.Folder && it.Level != item.Safe && m != Permanent)
 }
-
-func (m Mode) ToTrash(it *item.Item) bool { return m.toTrash(ClassOf(it)) }
-
-func (m Mode) toTrash(c Class) bool { return c == Retired || (c == Costly && m != Permanent) }
 
 type How string
 
@@ -256,11 +238,22 @@ func (e *Executor) one(ctx context.Context, it item.Item) Outcome {
 
 func (e *Executor) retireWorktree(ctx context.Context, it item.Item) error {
 	spec := it.Action.Retire
-	if gitBin, err := exec.LookPath("git"); err == nil {
-		bundle := filepath.Join(it.Path, ".decruft-rescue.bundle")
-		_ = e.Run(ctx, nil, []string{gitBin, "-C", it.Path, "bundle", "create", bundle, "HEAD"})
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		return err
 	}
-	var err error
+	bundle := filepath.Join(it.Path, ".decruft-rescue.bundle")
+	if _, err := os.Lstat(bundle); err == nil {
+		return fmt.Errorf("rescue bundle already exists: %s", bundle)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := e.Run(ctx, nil, []string{gitBin, "-C", it.Path, "bundle", "create", bundle, "HEAD"}); err != nil {
+		return fmt.Errorf("create rescue bundle: %w", err)
+	}
+	if err := e.Run(ctx, nil, []string{gitBin, "-C", it.Path, "bundle", "verify", bundle}); err != nil {
+		return fmt.Errorf("verify rescue bundle: %w", err)
+	}
 	if e.MoveToTrash != nil {
 		err = e.MoveToTrash(it.Path)
 	} else {
@@ -269,8 +262,8 @@ func (e *Executor) retireWorktree(ctx context.Context, it item.Item) error {
 	if err != nil {
 		return err
 	}
-	if gitBin, err := exec.LookPath("git"); err == nil && spec.MainRepo != "" {
-		_ = e.Run(ctx, nil, []string{gitBin, "-C", spec.MainRepo, "worktree", "prune"})
+	if err := e.Run(ctx, nil, []string{gitBin, "-C", spec.MainRepo, "worktree", "prune"}); err != nil {
+		return fmt.Errorf("worktree moved to Trash but git worktree prune failed: %w", err)
 	}
 	return nil
 }
@@ -315,6 +308,17 @@ func (e *Executor) guard(path string) error {
 	parts := strings.Split(rel, string(filepath.Separator))
 	if len(parts) < 2 || (len(parts) == 2 && !allowedDepth2CacheRoots[parts[0]]) {
 		return errors.New("too close to the home folder to remove")
+	}
+	home, err := filepath.EvalSymlinks(e.Home)
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	if !pathx.Same(parent, filepath.Join(home, filepath.Dir(rel))) {
+		return errors.New("a parent folder is a symlink")
 	}
 	fi, err := os.Lstat(path)
 	switch {

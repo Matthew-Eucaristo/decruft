@@ -32,29 +32,16 @@ type Worktree struct {
 
 func (idx *Index) IsGitTracked(ctx context.Context, gitRoot, absPath string) bool {
 	if gitRoot == "" || absPath == "" {
-		return false
+		return true
 	}
 	rel, err := filepath.Rel(gitRoot, absPath)
 	if err != nil || strings.HasPrefix(rel, "..") {
-		return false
+		return true
 	}
-	key := gitRoot + "\x00" + rel
-	idx.trackedMu.Lock()
-	if v, ok := idx.tracked[key]; ok {
-		idx.trackedMu.Unlock()
-		return v
-	}
-	idx.trackedMu.Unlock()
-
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "git", "-C", gitRoot, "ls-files", "--", filepath.ToSlash(rel)).Output()
-	tracked := err == nil && len(strings.TrimSpace(string(out))) > 0
-
-	idx.trackedMu.Lock()
-	idx.tracked[key] = tracked
-	idx.trackedMu.Unlock()
-	return tracked
+	out, err := exec.CommandContext(cctx, "git", "-C", gitRoot, "--literal-pathspecs", "ls-files", "--", filepath.ToSlash(rel)).Output()
+	return err != nil || len(out) > 0
 }
 
 func enrichGitRecency(ctx context.Context, projects []*Project) {
@@ -118,22 +105,31 @@ func inspectWorktrees(ctx context.Context, worktreeFiles, mainRepos []string) []
 	for _, p := range worktreeFiles {
 		addCand(p)
 	}
-	for _, repo := range mainRepos {
-		for _, wt := range listLinkedWorktrees(ctx, repo) {
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	linked := make([][]string, len(mainRepos))
+	for i, repo := range mainRepos {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			linked[i] = listLinkedWorktrees(ctx, repo)
+		}()
+	}
+	wg.Wait()
+	for _, paths := range linked {
+		for _, wt := range paths {
 			addCand(wt)
 		}
 	}
-
 	var mu sync.Mutex
 	var out []*Worktree
-	sem := make(chan struct{}, 6)
-	var wg sync.WaitGroup
 	for _, dir := range candidates {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(wtDir string) {
 			defer func() { <-sem; wg.Done() }()
-			if wt := inspectOneWorktree(ctx, wtDir); wt != nil {
+			if wt := InspectWorktree(ctx, wtDir); wt != nil {
 				mu.Lock()
 				out = append(out, wt)
 				mu.Unlock()
@@ -164,7 +160,7 @@ func listLinkedWorktrees(ctx context.Context, repo string) []string {
 	return wts
 }
 
-func inspectOneWorktree(ctx context.Context, dir string) *Worktree {
+func InspectWorktree(ctx context.Context, dir string) *Worktree {
 	gitFile := filepath.Join(dir, ".git")
 	fi, err := os.Lstat(gitFile)
 	if err != nil || fi.IsDir() {
@@ -206,22 +202,30 @@ func inspectOneWorktree(ctx context.Context, dir string) *Worktree {
 	if reason, err := readSmall(filepath.Join(gitdir, "locked")); err == nil {
 		wt.Locked = true
 		wt.LockReason = strings.TrimSpace(reason)
+	} else if !os.IsNotExist(err) {
+		return nil
 	}
 
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(cctx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
 		wt.Branch = strings.TrimSpace(string(out))
+	} else {
+		return nil
 	}
 	if out, err := exec.CommandContext(cctx, "git", "-C", dir, "rev-parse", "HEAD").Output(); err == nil {
 		wt.HeadSHA = strings.TrimSpace(string(out))
+	} else {
+		return nil
 	}
-	if out, err := exec.CommandContext(cctx, "git", "-C", dir, "status", "--porcelain").Output(); err == nil {
+	if out, err := exec.CommandContext(cctx, "git", "--no-optional-locks", "-C", dir, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none").Output(); err == nil {
 		for _, l := range strings.Split(string(out), "\n") {
 			if strings.TrimSpace(l) != "" {
 				wt.DirtyCount++
 			}
 		}
+	} else {
+		return nil
 	}
 	if out, err := exec.CommandContext(cctx, "git", "-C", dir, "remote").Output(); err == nil {
 		wt.HasRemote = strings.TrimSpace(string(out)) != ""

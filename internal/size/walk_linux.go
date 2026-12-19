@@ -67,8 +67,7 @@ func (w *walker) dirFast(path, rel string, skip bool) {
 				w.mu.Unlock()
 				continue
 			}
-			w.links[id] = &link{nlink: nlink, seen: 1}
-			w.linkLen[id] = alloc
+			w.links[id] = &link{nlink: nlink, seen: 1, bytes: alloc}
 			w.mu.Unlock()
 		}
 		w.alloc.Add(alloc)

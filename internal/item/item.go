@@ -70,7 +70,7 @@ type RetireSpec struct {
 type Action struct {
 	Kind   Kind        `json:"kind"`
 	Argv   []string    `json:"argv,omitempty"` // the command decruft runs (Command) or shows (Manual)
-	Env    []string    `json:"-"`              // extra environment for Argv
+	Env    []string    `json:"env,omitempty"`  // extra environment for Argv
 	Retire *RetireSpec `json:"retire,omitempty"`
 	// How explains a Manual or None action in words ("Xcode › Settings › Components").
 	How string `json:"how,omitempty"`
@@ -85,7 +85,7 @@ func (a Action) CommandLine() string {
 		}
 		parts[i] = s
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(append(append([]string(nil), a.Env...), parts...), " ")
 }
 
 // Display is the command with its executable's folder dropped, for people:
@@ -154,7 +154,7 @@ func (it *Item) Selectable() bool {
 // on it, it is safe, and removing it frees something (pnpm's node_modules
 // hard-link into its store, so removing them frees 0 B).
 func (it *Item) Auto() bool {
-	return it.Selectable() && it.Level == Safe && it.Size() != 0
+	return it.Selectable() && it.Level == Safe && it.Size() > 0
 }
 
 // Size is what the item frees, falling back to its size on disk.
@@ -188,7 +188,7 @@ func (it *Item) Has(code string) bool {
 // out, so a cache growing between scan and apply does not invalidate a plan.
 func (it *Item) Seal() {
 	h := sha256.New()
-	parts := []string{it.ID, it.Kind, it.Path, string(it.Level), string(it.Action.Kind), strings.Join(it.Action.Argv, "\x00")}
+	parts := []string{it.ID, it.Kind, it.Path, string(it.Level), string(it.Action.Kind), strings.Join(it.Action.Argv, "\x00"), strings.Join(it.Action.Env, "\x00")}
 	if it.Action.Retire != nil {
 		parts = append(parts, it.Action.Retire.MainRepo, it.Action.Retire.HeadSHA, it.Action.Retire.Branch)
 	}

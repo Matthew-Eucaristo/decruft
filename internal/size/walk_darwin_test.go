@@ -3,6 +3,7 @@
 package size
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,7 @@ func TestDarwinBulkMatchesGenericIncludingClonesAndHardlinks(t *testing.T) {
 	fast := Measure(tree, opts)
 
 	// Measure with dirGeneric directly to verify equivalence.
-	w := &walker{root: tree, opts: opts, sem: make(chan struct{}, 4), links: map[fileID]*link{}, linkLen: map[fileID]int64{}}
+	w := &walker{root: tree, opts: opts, sem: make(chan struct{}, 4), links: map[fileID]*link{}}
 	fi, err := os.Lstat(tree)
 	if err != nil {
 		t.Fatal(err)
@@ -54,9 +55,9 @@ func TestDarwinBulkMatchesGenericIncludingClonesAndHardlinks(t *testing.T) {
 	w.alloc.Add(n)
 	w.dirGeneric(tree, "", false)
 	w.wg.Wait()
-	for lid, l := range w.links {
+	for _, l := range w.links {
 		if l.seen < l.nlink {
-			w.shared.Add(w.linkLen[lid])
+			w.shared.Add(l.bytes)
 		}
 	}
 	gen := Result{
@@ -79,5 +80,18 @@ func TestDarwinBulkMatchesGenericIncludingClonesAndHardlinks(t *testing.T) {
 	}
 	if !fast.Newest.Equal(gen.Newest) {
 		t.Fatalf("newest mismatch: bulk=%v generic=%v", fast.Newest, gen.Newest)
+	}
+}
+
+func TestBulkMultipleBatches(t *testing.T) {
+	root := t.TempDir()
+	for i := range 350 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("%04d.bin", i)), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := Measure(root, Options{CheckClones: true})
+	if got.Size.Files != 350 || got.Unreadable != 0 {
+		t.Fatalf("%+v", got)
 	}
 }

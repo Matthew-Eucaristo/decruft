@@ -225,7 +225,7 @@ func scanPolyglot(ctx context.Context, env *Env) Result {
 			if isDir(dir) {
 				if it, ok := build(env, spec{
 					source: "polyglot", category: item.Packages, kind: "cocoapods-cache", name: "CocoaPods cache", path: dir,
-					argv: []string{pod, "cache", "clean", "--all"}, env: Quiet,
+					argv:    []string{pod, "cache", "clean", "--all"},
 					explain: "Downloaded pod sources CocoaPods copies into projects.",
 					regen:   "pod install (network)",
 				}); ok {

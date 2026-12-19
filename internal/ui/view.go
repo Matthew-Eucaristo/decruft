@@ -219,7 +219,7 @@ func (m *Model) overviewLines() []string {
 		lines = append(lines, m.catRow(c, bw, wide, largest))
 	}
 	if wins := m.biggestWins(5); len(wins) > 0 {
-		lines = append(lines, "", "  "+heading.Render("Biggest safe wins")+faint.Render("  ·  s selects every safe item"))
+		lines = append(lines, "", "  "+heading.Render("Biggest safe wins")+faint.Render("  ·  s selects safe items with positive estimates"))
 		lines = append(lines, wins...)
 	}
 	if hidden := report.Hidden(m.disk, m.items); m.haveDisk && len(hidden) > 0 {
@@ -241,7 +241,7 @@ func (m *Model) biggestWins(n int) []string {
 	var its []*item.Item
 	for i := range m.items {
 		it := &m.items[i]
-		if it.Auto() && m.status[it.ID] != done && it.Size() > 0 {
+		if it.Auto() && m.status[it.ID] != done {
 			its = append(its, it)
 		}
 	}
@@ -574,7 +574,7 @@ func (m *Model) itemRow(it *item.Item, isCur bool, largest int64, bw int) string
 func (m *Model) actionTag(it *item.Item) string {
 	switch it.Action.Kind {
 	case item.Command:
-		return "via " + shortArgv(it.Action.Argv)
+		return "via " + it.Action.Display()
 	case item.Folder:
 		if m.opts.Exec.Mode.ToTrash(it) {
 			return "→ " + trash.Name
@@ -584,14 +584,12 @@ func (m *Model) actionTag(it *item.Item) string {
 		return "→ " + trash.Name + " (+ rescue bundle)"
 	case item.Manual:
 		if len(it.Action.Argv) > 0 {
-			return "run yourself: " + shortArgv(it.Action.Argv)
+			return "run yourself: " + it.Action.Display()
 		}
 		return "remove it in the app"
 	}
 	return "shown only"
 }
-
-func shortArgv(argv []string) string { return item.Action{Argv: argv}.Display() }
 
 // detailPane explains the item under the cursor: what it is, exactly what
 // would run, how it comes back and why it has its level.
@@ -606,8 +604,8 @@ func (m *Model) detailPane(it *item.Item) []string {
 	}
 	if it.Bytes >= 0 {
 		head += "  " + faint.Render(format.Bytes(it.Bytes)+" on disk")
-		if it.Frees >= 0 && it.Frees < it.Bytes*9/10 {
-			head += faint.Render(", frees ") + cyan.Render(format.Bytes(it.Frees)) + faint.Render(" now (the rest is shared with clones or snapshots)")
+		if it.Frees >= 0 && it.Frees < it.Bytes {
+			head += cyan.Render(", " + format.Bytes(it.Bytes-it.Frees) + " shared")
 		}
 	}
 	out = append(out, "  "+head)
@@ -655,17 +653,35 @@ func (m *Model) tildeText(s string) string { return format.TildeAll(s, m.opts.Ho
 // --- footer ------------------------------------------------------------------
 
 func (m *Model) summary() string {
-	var n int
-	var bytes int64
-	for id := range m.selected {
-		if it := m.find(id); it != nil {
-			n++
-			bytes += max(it.Size(), 0)
+	var n, unknown int
+	var immediate, later int64
+	for i := range m.items {
+		it := &m.items[i]
+		if !m.selected[it.ID] || m.status[it.ID] == done || !it.Selectable() {
+			continue
+		}
+		n++
+		switch {
+		case it.Size() < 0:
+			unknown++
+		case m.opts.Exec.Mode.ToTrash(it):
+			later += it.Size()
+		default:
+			immediate += it.Size()
 		}
 	}
 	all, allowed, _ := report.Total(m.items)
-	parts := []string{fmt.Sprintf("%d selected · frees %s", n, bold.Render(format.Bytes(bytes))),
-		faint.Render(fmt.Sprintf("%s found, %s removable here", format.Bytes(all), format.Bytes(allowed)))}
+	parts := []string{fmt.Sprintf("%d selected", n)}
+	if n > unknown {
+		parts = append(parts, bold.Render("~"+format.Bytes(immediate))+" now")
+	}
+	if later > 0 {
+		parts = append(parts, "~"+format.Bytes(later)+" after emptying "+trash.Name)
+	}
+	if unknown > 0 {
+		parts = append(parts, fmt.Sprintf("%d unknown", unknown))
+	}
+	parts = append(parts, faint.Render(fmt.Sprintf("%s found, %s removable here", format.Bytes(all), format.Bytes(allowed))))
 	if m.stopping {
 		parts = append(parts, yellow.Render("stopping after this step"))
 	}
@@ -723,7 +739,7 @@ func (m *Model) confirmLines() []string {
 	var gb, tb, cb int64
 	for _, it := range run {
 		switch {
-		case it.Action.Kind == item.Retire || (it.Action.Kind == item.Folder && m.opts.Exec.Mode.ToTrash(&it)):
+		case m.opts.Exec.Mode.ToTrash(&it):
 			tr, tb = append(tr, it), tb+max(it.Size(), 0)
 		case it.Action.Kind == item.Folder:
 			gone, gb = append(gone, it), gb+max(it.Size(), 0)
@@ -759,13 +775,13 @@ func (m *Model) confirmLines() []string {
 		list(gone, func(it item.Item) string { return m.tilde(it.Path) })
 	}
 	if len(tr) > 0 {
-		lines = append(lines, head(green, "  Move to the "+trash.Name+" · costly to get back, Put Back restores", tb))
+		lines = append(lines, head(green, "  Move to the "+trash.Name+" · space released only when emptied", tb))
 		list(tr, func(it item.Item) string { return m.tilde(it.Path) })
 	}
 	if len(cmd) > 0 {
-		lines = append(lines, "", head(magenta, "  Official commands · regenerable, they delete and free space now", cb))
+		lines = append(lines, "", head(magenta, "  Official commands · estimated space released", cb))
 		list(cmd, func(it item.Item) string {
-			return shortArgv(it.Action.Argv) + faint.Render("  "+it.Name)
+			return it.Action.Display() + faint.Render("  "+it.Name)
 		})
 	}
 	if len(refuse) > 0 {
@@ -827,9 +843,9 @@ func (m *Model) legendLines() []string {
 	out = append(out, "")
 	para("  ", "Safe folders, which their tools rebuild (DerivedData, node_modules, target, .venv, build output), are deleted. Review folders, costly to get back, go to the "+trash.Name+" unless --permanent, and a retired worktree always does, with a git rescue bundle of its unpushed work. Caches go through their own tool's official command ("+magenta.Render("go clean, brew cleanup, xcrun simctl, pod cache clean, uv cache prune, docker system prune, pnpm store prune")+"), which deletes and frees space now. Live processes are detected before scanning and before acting. Free space is measured, never assumed.")
 	out = append(out, "")
-	para("  ", bold.Render("FREES")+" is what removal frees right away: on APFS, blocks shared with clones and snapshots are left out. "+cyan.Render("↺")+" marks caches that come back as you work.")
+	para("  ", bold.Render("FREES")+" estimates space released after deletion. Empty the "+trash.Name+" to release items moved there. APFS estimates exclude detected shared blocks. "+cyan.Render("↺")+" marks caches that come back as you work.")
 	out = append(out, "")
-	para("  ", bold.Render("Keys")+"  enter opens a category · space selects · / searches all items · f cycles safety filter · S cycles sort (size/safety/name) · s selects every safe item · a selects all in a list · c (or enter in a list) shows the plan · t treemap · R rescans · q quits")
+	para("  ", bold.Render("Keys")+"  enter opens a category · space selects · / searches all items · f cycles safety filter · S cycles sort (size/safety/name) · s selects safe items with positive estimates · a selects all in a list · c (or enter in a list) shows the plan · t treemap · R rescans · q quits")
 	notes := append([]string(nil), m.warnings...)
 	if m.dupes > 0 {
 		notes = append(notes, inventory.DedupeNote(m.dupes))

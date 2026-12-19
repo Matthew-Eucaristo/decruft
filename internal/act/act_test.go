@@ -189,7 +189,11 @@ func TestGuard(t *testing.T) {
 	if err := os.Symlink(deep, link); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(deep, "child"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	cases := map[string]bool{
+		filepath.Join(link, "child"):  false,
 		deep:                          true,
 		xdg:                           true,
 		m2:                            true,
@@ -348,5 +352,34 @@ func TestRetireAlwaysTrashesEvenInPermanentMode(t *testing.T) {
 	o := mc.executor(Permanent).Do(context.Background(), Step{Items: []item.Item{mc.item("wt")}})[0]
 	if o.How != Trashed || len(mc.trashed) != 1 || mc.trashed[0] != wt {
 		t.Fatalf("retire outcome=%+v trashed=%v", o, mc.trashed)
+	}
+}
+
+func TestRescueFailureKeepsWorktree(t *testing.T) {
+	mc := newMachine(t)
+	ex := mc.executor(Default)
+	it := item.Item{Path: t.TempDir(), Action: item.Action{Kind: item.Retire, Retire: &item.RetireSpec{MainRepo: mc.home}}}
+	for _, failure := range []string{"create", "verify"} {
+		calls := 0
+		ex.Run = func(_ context.Context, _ []string, argv []string) error {
+			calls++
+			if argv[3] != "bundle" {
+				t.Fatal(argv)
+			}
+			if argv[4] == failure {
+				return fmt.Errorf("failed %s", failure)
+			}
+			return nil
+		}
+		if err := ex.retireWorktree(context.Background(), it); err == nil || calls == 0 || len(mc.trashed) > 0 {
+			t.Fatalf("%s: %v, calls %d, trashed %v", failure, err, calls, mc.trashed)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(it.Path, ".decruft-rescue.bundle"), []byte("saved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ex.Run = func(context.Context, []string, []string) error { t.Fatal("overwriting bundle"); return nil }
+	if err := ex.retireWorktree(context.Background(), it); err == nil {
+		t.Fatal("expected existing bundle refusal")
 	}
 }

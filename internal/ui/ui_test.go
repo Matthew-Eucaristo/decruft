@@ -302,3 +302,25 @@ func TestSearchFilterAndSort(t *testing.T) {
 		t.Fatalf("missing filter/sort badges:\n%s", out)
 	}
 }
+
+func TestSummarySeparatesTrashFromCommands(t *testing.T) {
+	m := Model{opts: Options{Exec: &act.Executor{}}, selected: map[string]bool{}, items: []item.Item{
+		{ID: "folder", Level: item.Review, Frees: 2e9, Action: item.Action{Kind: item.Folder}},
+		{ID: "command", Level: item.Review, Frees: 1e9, Action: item.Action{Kind: item.Command}},
+		{ID: "worktree", Level: item.Review, Frees: 4e9, Action: item.Action{Kind: item.Retire}},
+		{ID: "unknown", Level: item.Safe, Frees: -1, Bytes: -1, Action: item.Action{Kind: item.Command}},
+	}}
+	for _, it := range m.items {
+		m.selected[it.ID] = true
+	}
+	check := func(now, later string) {
+		t.Helper()
+		got := ansi.Strip(m.summary())
+		if !strings.Contains(got, now+" GB now") || !strings.Contains(got, later+" GB after emptying") || !strings.Contains(got, "1 unknown") {
+			t.Fatal(got)
+		}
+	}
+	check("1.0", "6.0")
+	m.opts.Exec.Mode = act.Permanent
+	check("3.0", "4.0")
+}

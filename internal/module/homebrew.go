@@ -16,13 +16,15 @@ import (
 // nothing needs any more), then `brew cleanup --prune=all` (old versions,
 // downloads and logs). Both are measured with their own -n dry run.
 func Homebrew() Module {
-	return Module{ID: "homebrew", Name: "Homebrew", Scan: scanHomebrew}
+	return Module{Independent: true, ID: "homebrew", Name: "Homebrew", Scan: scanHomebrew}
 }
 
 // brewCleanupTimeout bounds `brew cleanup -n`, which walks the whole
 // Homebrew prefix: about 4 s on an idle Mac, past 30 s while the family
 // tools walk the projects at the same time.
 const brewCleanupTimeout = 2 * time.Minute
+
+const brewNoAutoremove = "HOMEBREW_NO_AUTOREMOVE=1"
 
 var brewFrees = regexp.MustCompile(`would free approximately ([0-9.,]+\s*[KMGT]?i?B)`)
 
@@ -42,21 +44,22 @@ func scanHomebrew(ctx context.Context, env *Env) Result {
 	if env.CheckKind == "brew-autoremove" {
 		return r
 	}
+	cleanupEnv := []string{brewNoAutoremove}
+	it, _ := build(env, spec{
+		source: "homebrew", category: item.Homebrew, kind: "brew-cleanup",
+		name: "Old versions, downloads and logs",
+		argv: []string{brew, "cleanup", "--prune=all"}, env: cleanupEnv,
+		explain: "Old formula versions, cached downloads and logs Homebrew no longer needs.",
+		regen:   "brew downloads a bottle again when you reinstall or upgrade", regrows: true,
+	})
 	if env.CheckKind == "brew-cleanup" {
-		it, _ := build(env, spec{
-			source: "homebrew", category: item.Homebrew, kind: "brew-cleanup",
-			name: "Old versions, downloads and logs",
-			argv: []string{brew, "cleanup", "--prune=all"}, env: Quiet,
-			explain: "Old formula versions, cached downloads and logs Homebrew no longer needs.",
-			regen:   "brew downloads a bottle again when you reinstall or upgrade", regrows: true,
-		})
 		it.Bytes, it.Frees = 1, 1
 		r.Items = append(r.Items, it)
 		return r
 	}
 	walk, cancel := context.WithTimeout(ctx, brewCleanupTimeout)
 	defer cancel()
-	out, err := env.Output(walk, nil, brew, "cleanup", "--prune=all", "-n")
+	out, err := env.Output(walk, cleanupEnv, brew, "cleanup", "--prune=all", "-n")
 	if err != nil {
 		r.Warnings = append(r.Warnings, "brew cleanup -n: "+err.Error())
 		return r
@@ -66,13 +69,7 @@ func scanHomebrew(ctx context.Context, env *Env) Result {
 	if n == 0 || m == nil {
 		return r
 	}
-	it, _ := build(env, spec{
-		source: "homebrew", category: item.Homebrew, kind: "brew-cleanup",
-		name: "Old versions, downloads and logs",
-		argv: []string{brew, "cleanup", "--prune=all"}, env: Quiet,
-		explain: fmt.Sprintf("%d old formula versions, cached downloads and logs Homebrew no longer needs.", n),
-		regen:   "brew downloads a bottle again when you reinstall or upgrade", regrows: true,
-	})
+	it.Explain = fmt.Sprintf("%d old formula versions, cached downloads and logs Homebrew no longer needs.", n)
 	it.Bytes = parseSize(m[1])
 	it.Frees = it.Bytes
 	it.Note = "size is Homebrew's own estimate"
@@ -114,7 +111,7 @@ func autoremoveItem(ctx context.Context, env *Env, brew string, names []string) 
 	it, _ := build(env, spec{
 		source: "homebrew", category: item.Homebrew, kind: "brew-autoremove",
 		name: fmt.Sprintf("Unused dependencies (%d)", len(names)),
-		argv: []string{brew, "autoremove"}, env: Quiet, level: item.Review,
+		argv: []string{brew, "autoremove"}, level: item.Review,
 		explain: "Formulae installed only as dependencies that nothing installed needs any more: " + list(names, 6) + ".",
 		regen:   "brew install <name>, if you used one directly", priority: -1,
 	}, strings.Join(names, ","), "commands:"+strings.Join(used, ","), "cellar:"+fmt.Sprint(cellar != ""))
@@ -122,12 +119,12 @@ func autoremoveItem(ctx context.Context, env *Env, brew string, names []string) 
 	switch {
 	case cellar == "":
 		it.Add("unverified", item.Protected, "decruft could not find Homebrew's Cellar to check which of them you may run yourself, so it does not run brew autoremove")
-		it.Action = item.Action{Kind: item.Manual, How: "check `brew autoremove -n` and uninstall what you do not use with `brew uninstall <name>`"}
+		it.Action = item.Action{Kind: item.Manual, How: "check `brew autoremove -n` and uninstall what you do not use with `" + brewNoAutoremove + " brew uninstall <name>`"}
 	case len(used) > 0:
 		it.Add("provides_commands", item.Protected, "your PATH runs commands from "+list(used, 4)+"; brew autoremove would uninstall them with the rest. Keep them with `brew install <name>`, or uninstall them yourself")
 		it.Action = item.Action{Kind: item.Manual, How: "nothing else to remove"}
 		if len(libs) > 0 {
-			it.Action = item.Action{Kind: item.Manual, Argv: append([]string{brew, "uninstall"}, libs...), Env: Quiet}
+			it.Action = item.Action{Kind: item.Manual, Argv: append([]string{brew, "uninstall"}, libs...), Env: []string{brewNoAutoremove}}
 			it.Note = joinNote(it.Note, "uninstalls only the libraries; brew refuses any that something still needs")
 		}
 	default:

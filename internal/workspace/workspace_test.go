@@ -83,3 +83,12 @@ func mustWrite(t *testing.T, p, body string) {
 		t.Fatal(err)
 	}
 }
+
+func TestGitFailureProtectsBuildOutput(t *testing.T) {
+	root := t.TempDir()
+	idx := &Index{}
+	t.Setenv("PATH", root)
+	if !idx.IsGitTracked(context.Background(), root, filepath.Join(root, "dist")) {
+		t.Fatal("missing git must protect build output")
+	}
+}

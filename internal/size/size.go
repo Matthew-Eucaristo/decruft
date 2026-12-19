@@ -60,27 +60,35 @@ type Options struct {
 	Workers     int // parallel directory readers; 0 = global bounded pool
 }
 
-var globalSem = make(chan struct{}, min(16, max(4, runtime.NumCPU()*2)))
+var globalSem = func() chan struct{} {
+	if runtime.GOOS == "darwin" {
+		return make(chan struct{}, 8)
+	}
+	return make(chan struct{}, min(16, max(4, runtime.NumCPU()*2)))
+}()
 
 type fileID struct{ dev, ino uint64 }
 
-type link struct{ nlink, seen uint64 }
+type link struct {
+	nlink, seen uint64
+	bytes       int64
+}
 
 type walker struct {
-	root    string
-	dev     uint64
-	opts    Options
-	sem     chan struct{}
-	wg      sync.WaitGroup
-	mu      sync.Mutex
-	links   map[fileID]*link
-	linkLen map[fileID]int64
-	alloc   atomic.Int64
-	shared  atomic.Int64
-	files   atomic.Int64
-	newest  atomic.Int64
-	repo    atomic.Bool
-	unread  atomic.Int64
+	root  string
+	dev   uint64
+	opts  Options
+	sem   chan struct{}
+	wg    sync.WaitGroup
+	mu    sync.Mutex
+	links map[fileID]*link
+
+	alloc  atomic.Int64
+	shared atomic.Int64
+	files  atomic.Int64
+	newest atomic.Int64
+	repo   atomic.Bool
+	unread atomic.Int64
 }
 
 // Measure walks root. It never follows symlinks and stays on root's device.
@@ -90,7 +98,7 @@ func Measure(root string, opts Options) Result {
 	if opts.Workers > 0 {
 		sem = make(chan struct{}, opts.Workers)
 	}
-	w := &walker{root: root, opts: opts, sem: sem, links: map[fileID]*link{}, linkLen: map[fileID]int64{}}
+	w := &walker{root: root, opts: opts, sem: sem, links: map[fileID]*link{}}
 	fi, err := os.Lstat(root)
 	if err != nil {
 		return Result{}
@@ -104,9 +112,9 @@ func Measure(root string, opts Options) Result {
 		w.dirFast(root, "", false)
 	}
 	w.wg.Wait()
-	for id, l := range w.links {
+	for _, l := range w.links {
 		if l.seen < l.nlink {
-			w.shared.Add(w.linkLen[id])
+			w.shared.Add(l.bytes)
 		}
 	}
 	r := Result{Size: Size{w.alloc.Load(), w.shared.Load(), w.files.Load()}, Repo: w.repo.Load(), Unreadable: w.unread.Load()}
@@ -177,8 +185,7 @@ func (w *walker) file(p string, info fs.FileInfo, n int64, skipNewest bool) {
 			w.mu.Unlock()
 			return
 		}
-		w.links[id] = &link{nlink: nlink, seen: 1}
-		w.linkLen[id] = n
+		w.links[id] = &link{nlink: nlink, seen: 1, bytes: n}
 		w.mu.Unlock()
 	}
 	w.alloc.Add(n)

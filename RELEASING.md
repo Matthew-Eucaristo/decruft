@@ -27,11 +27,11 @@ brew test decruft
 brew audit --strict --online matthew-eucaristo/tap/decruft
 ```
 
-The formula `depends_on` fell, rustkill, nodekill and flutterkill from the same tap, so those formulae must exist there first. Release rustkill (and add it to the tap) before the decruft release that depends on it, or `brew install decruft` fails. Release flutterkill 0.3 (the first with the contract) before decruft, so a fresh install delegates Flutter items instead of only showing them.
+The Homebrew formula builds the standalone binary with Go. No companion cleaners are required.
 
 ## Arch Linux (AUR)
 
-`packaging/aur/PKGBUILD` is the AUR package; CI's `arch` job builds, tests and installs it with makepkg on Arch. Per release, set `pkgver`, reset `pkgrel=1` and set `sha256sums` to `$SHA` from above, merge, then publish it from a clone of the AUR repository (an AUR account with your SSH key is needed once). Publish fell, rustkill, nodekill and flutterkill there first: decruft depends on them.
+`packaging/aur/PKGBUILD` is the AUR package; CI's `arch` job builds, tests and installs it with makepkg on Arch. Per release, set `pkgver`, reset `pkgrel=1` and set `sha256sums` to `$SHA` from above, merge, then publish it from a clone of the AUR repository (an AUR account with your SSH key is needed once).
 
 ```sh
 git clone ssh://aur@aur.archlinux.org/decruft.git aur-decruft

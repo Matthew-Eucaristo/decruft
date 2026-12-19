@@ -119,9 +119,20 @@ func TestAutoSkipsWhatFreesNothing(t *testing.T) {
 	for _, c := range []struct {
 		it   Item
 		want bool
-	}{{mk(Safe, 1e9), true}, {mk(Safe, -1), true}, {mk(Safe, 0), false}, {mk(Review, 1e9), false}} {
+	}{{mk(Safe, 1e9), true}, {mk(Safe, -1), true}, {mk(Safe, 0), false}, {Item{Level: Safe, Bytes: -1, Frees: -1, Action: Action{Kind: Command}}, false}, {mk(Review, 1e9), false}} {
 		if c.it.Auto() != c.want {
 			t.Errorf("%+v: Auto() = %v", c.it, !c.want)
 		}
+	}
+}
+
+func TestCommandEnvironmentIsVisibleAndSealed(t *testing.T) {
+	it := Item{Action: Action{Kind: Command, Argv: []string{"/bin/brew", "cleanup", "--prune=all"}}}
+	it.Seal()
+	before := it.Fingerprint
+	it.Action.Env = []string{"HOMEBREW_NO_AUTOREMOVE=1"}
+	it.Seal()
+	if it.Fingerprint == before || it.Action.Display() != "HOMEBREW_NO_AUTOREMOVE=1 brew cleanup --prune=all" {
+		t.Fatalf("%+v", it)
 	}
 }

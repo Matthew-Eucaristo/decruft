@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Matthew-Eucaristo/decruft/internal/pathx"
@@ -144,9 +143,6 @@ type Index struct {
 	UsesPlaywright []string
 	UsesPuppeteer  []string
 	UsesCypress    []string
-
-	trackedMu sync.Mutex
-	tracked   map[string]bool
 }
 
 func DefaultRoots(home string, explicit []string) []string {
@@ -185,7 +181,6 @@ func Scan(ctx context.Context, home string, roots []string, flutterDefaultNDK st
 		PythonVersions:  map[string][]string{},
 		GoVersions:      map[string][]string{},
 		RubyVersions:    map[string][]string{},
-		tracked:         map[string]bool{},
 	}
 	if len(idx.Roots) == 0 {
 		return idx
@@ -201,25 +196,13 @@ func Scan(ctx context.Context, home string, roots []string, flutterDefaultNDK st
 			break
 		}
 		walkRoot(ctx, root, 7, func(dir string, entries []fs.DirEntry) {
-			real := pathx.Real(dir)
-			if seenReal[real] {
-				return
-			}
 			entryMap := make(map[string]bool, len(entries))
 			dirMap := make(map[string]bool)
-			var newest time.Time
 			for _, e := range entries {
 				name := e.Name()
 				entryMap[name] = true
 				if e.IsDir() {
 					dirMap[name] = true
-				}
-				if !strings.HasPrefix(name, ".") || name == ".env" || name == ".nvmrc" {
-					if fi, err := e.Info(); err == nil && !fi.IsDir() {
-						if fi.ModTime().After(newest) {
-							newest = fi.ModTime()
-						}
-					}
 				}
 			}
 
@@ -240,6 +223,20 @@ func Scan(ctx context.Context, home string, roots []string, flutterDefaultNDK st
 				return
 			}
 
+			real := pathx.Real(dir)
+			if seenReal[real] {
+				return
+			}
+			var newest time.Time
+			for _, e := range entries {
+				name := e.Name()
+				if e.IsDir() || (strings.HasPrefix(name, ".") && name != ".env" && name != ".nvmrc") {
+					continue
+				}
+				if fi, err := e.Info(); err == nil && !fi.IsDir() && fi.ModTime().After(newest) {
+					newest = fi.ModTime()
+				}
+			}
 			seenReal[real] = true
 			p := &Project{
 				Name:       filepath.Base(dir),

@@ -55,7 +55,7 @@ func scanPython(ctx context.Context, env *Env) Result {
 		if dir := firstLine(out); dir != "" {
 			if it, ok := build(env, spec{
 				source: "python", category: item.Python, kind: "pip-cache", name: "pip cache", path: dir,
-				argv: []string{pip, "cache", "purge"}, env: Quiet,
+				argv:    []string{pip, "cache", "purge"},
 				explain: "Wheels and HTTP responses pip keeps to avoid downloading again.",
 				regen:   "pip install (network)", regrows: true,
 			}); ok {

@@ -56,27 +56,45 @@ func (s *Scanner) Names() []Source {
 	return out
 }
 
-// Start scans every module in parallel after preparing the shared process
-// snapshot and workspace graph once.
+// Start overlaps independent scans with process and workspace discovery.
 func (s *Scanner) Start(ctx context.Context) <-chan Event {
 	ch := make(chan Event)
 	go func() {
-		if s.Env != nil {
-			s.Env.Prepare(ctx)
-		}
 		var wg sync.WaitGroup
-		for _, m := range s.Modules {
+		startModule := func(m module.Module, env *module.Env) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				start := time.Now()
-				r := safeScan(ctx, m, s.Env)
+				r, failure := safeScan(ctx, m, env)
 				for i := range r.Items {
 					r.Items[i].Seal()
 				}
 				src := Source{Name: m.ID, Status: Done, Items: len(r.Items), Took: time.Since(start)}
+				if failure != "" {
+					src.Status, src.Error = Failed, failure
+					r.Warnings = append(r.Warnings, failure)
+				}
 				ch <- Event{Source: src, Items: r.Items, Warnings: r.Warnings}
 			}()
+		}
+		for _, m := range s.Modules {
+			if m.Independent {
+				env := s.Env
+				if env != nil {
+					snapshot := *env
+					env = &snapshot
+				}
+				startModule(m, env)
+			}
+		}
+		if s.Env != nil {
+			s.Env.Prepare(ctx)
+		}
+		for _, m := range s.Modules {
+			if !m.Independent {
+				startModule(m, s.Env)
+			}
 		}
 		wg.Wait()
 		close(ch)
@@ -84,13 +102,13 @@ func (s *Scanner) Start(ctx context.Context) <-chan Event {
 	return ch
 }
 
-func safeScan(ctx context.Context, m module.Module, env *module.Env) (r module.Result) {
+func safeScan(ctx context.Context, m module.Module, env *module.Env) (r module.Result, failure string) {
 	defer func() {
 		if p := recover(); p != nil {
-			r = module.Result{Warnings: []string{m.Name + ": scan failed unexpectedly; skipped"}}
+			failure = m.Name + ": scan failed unexpectedly; skipped"
 		}
 	}()
-	return m.Scan(ctx, env)
+	return m.Scan(ctx, env), ""
 }
 
 // Collect runs a whole scan and returns the deduplicated items and dropped count.

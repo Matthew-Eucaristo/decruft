@@ -104,7 +104,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 		permanent = flags.Bool("permanent", false, "also delete review folders instead of moving them to the Trash (retired worktrees still go there)")
 		jsonOut   = flags.Bool("json", false, "print the scan as JSON and exit (never changes anything)")
 		list      = flags.Bool("list", false, "print the scan as a table and exit (default when not a terminal)")
-		yes       = flags.Bool("yes", false, "non-interactive: clean every safe item (review and live items are never included)")
+		yes       = flags.Bool("yes", false, "non-interactive: clean safe items with positive estimates (review and live items are never included)")
 		showVer   = flags.Bool("version", false, "print version")
 	)
 	flags.Usage = func() {
@@ -170,8 +170,10 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) error {
 }
 
 func collect(ctx context.Context, sc *inventory.Scanner, d deps) report.Scan {
+	volume := make(chan disk.Info, 1)
+	go func() { volume <- d.disk(ctx, d.env.Home) }()
 	sources, items, warns, dupes := sc.Collect(ctx)
-	return report.Scan{Disk: d.disk(ctx, d.env.Home), Sources: sources, Items: items, Warnings: warns, Dupes: dupes,
+	return report.Scan{Disk: <-volume, Sources: sources, Items: items, Warnings: warns, Dupes: dupes,
 		Home: d.env.Home, Version: buildVersion()}
 }
 
